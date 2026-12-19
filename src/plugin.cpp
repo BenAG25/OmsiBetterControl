@@ -764,7 +764,7 @@ void __stdcall PluginStart(void*) {
     }
     QueryPerformanceFrequency(&g_freq); QueryPerformanceCounter(&g_last);
     g_active = versionOk();
-    logf("OmsiBetterControl 2.0.3 gestartet, %d Ereignisse, XInput %s", (int)g_triggers.size(), g_xinput ? "ok" : "FEHLT");
+    logf("OmsiBetterControl 2.0.4 gestartet, %d Ereignisse, XInput %s", (int)g_triggers.size(), g_xinput ? "ok" : "FEHLT");
     logf(g_active ? "OMSI-Version passt (2.3.004)" : "Diese OMSI-Version wird nicht unterstuetzt (noetig: 2.3.004) - Plugin bleibt inaktiv");
     if (g_active) installOverlay();
 }

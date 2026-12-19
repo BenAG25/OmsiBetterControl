@@ -18,7 +18,7 @@ static void jmp(uintptr_t a, void* to) { u8* p = &mem<u8>(a); p[0] = 0xE9; *(int
 // ---- nachgebauter Bus: Skriptverhalten der OMSI-Busse (siehe cockpit.osc, lights.osc, door.osc)
 static std::map<std::string, float> bus;
 static std::map<std::string, bool> busPrev;
-static bool noPower = false;
+static bool noPower = false, coldEngine = false, deadStarter = false;
 static void rearDoor(bool request, const char* target, int i, float dt) {   // wie DoorMid_Open / DoorAftCalc
     static float open[2];
     if (g_doors.bus.combined) return;              // Setra kennt keinen Tuerwunsch
@@ -34,8 +34,12 @@ static void setraKey(const std::string& n, bool press, bool on, float dt) {     
     if (!on && mode == 3) { mode = 2; start = false; }
     crank = start && mode == 3 ? crank + dt : 0;
     if (crank > 0 && run == 0) rpm = std::min(130.f, rpm + 300 * dt);                 // Anlasser dreht den Motor langsam
-    if (crank > 1.5f) run = 1, rpm = 600;
-    if (mode < 2) run = 0; else if (rpm > 150) run = 1;                          // Zuendung zu frueh wieder an: laeuft weiter
+    if (coldEngine && run > 0 && mode >= 2) {          // zuendet bei 160, braucht den Anlasser bis 400
+        if (on) rpm = std::min(600.f, rpm + 200 * dt); else if (rpm < 400) run = 0; else rpm = 600;
+        return;
+    }
+    if (crank > 1.5f && !deadStarter) run = 1, rpm = coldEngine ? 160.f : 600.f;
+    if (mode < 2) run = 0; else if (rpm > 150 && !deadStarter) run = 1;                          // Zuendung zu frueh wieder an: laeuft weiter
     if (run == 0 && crank == 0) rpm = std::max(0.f, rpm - 300 * dt);
 }
 static void busFrame(float dt = 0.01f) {
@@ -223,6 +227,11 @@ static void menuTests() {
         hold(B_Y); tap(B_RIGHT); tap(B_DOWN); tap(B_DOWN); letGo(); wait(8); CHECK(bus["engine_on"] == 0 && !power(), "%s: zweimal schnell runter stellt alles ab", w);
         wait(21); CHECK(quiet() && g_engine.goal < 0, "%s: nichts bleibt haengen", w);
     }
+    coldEngine = true; bus["antrieb_getr_gangvorwahl"] = 1; hold(B_Y); tap(B_RIGHT); tap(B_UP); tap(B_UP); letGo(); wait(6); CHECK(bus["engine_on"] == 1 && bus["engine_n"] == 600 && !busPrev["kw_m_enginestart"] && g_engine.goal < 0, "kalter Motor: Anlasser haelt, bis er rund laeuft");
+    g_engine.goal = 2; g_engine.left = 20; g_engine.cranking = true; g_engine.steady = 0; wait(0.1f); bus["engine_on"] = 0; bus["engine_n"] = 60; wait(6); CHECK(bus["engine_on"] == 0 && g_engine.goal < 0 && !busPrev["kw_m_enginestart"], "doch abgestorben: kein heimlicher zweiter Versuch");
+    g_host.trigger("motor_an"); wait(6); CHECK(bus["engine_on"] == 1 && g_engine.goal < 0, "naechster Versuch des Fahrers klappt");
+    g_host.trigger("motor_aus"); wait(8); deadStarter = true; g_host.trigger("motor_an"); wait(15); CHECK(busPrev["kw_m_enginestart"], "Motor zuendet nicht: Anlasser dreht weiter"); wait(6); CHECK(!busPrev["kw_m_enginestart"] && g_engine.goal < 0 && bus["engine_on"] == 0, "nach 20 s hoert er auf"); deadStarter = false;
+    coldEngine = false; g_host.trigger("motor_aus"); wait(8); CHECK(bus["engine_on"] == 0, "danach normal aus");
     bus["cp_licht_standlicht_sw"] = 1; wait(0.1f); float li; CHECK(g_host.var("licht", li) && li == 1, "Setra: Licht kommt vom Lichtschalter, nicht vom Zuendschluessel");
     bus.erase("cp_licht_standlicht_sw"); wait(0.1f); CHECK(!g_host.var("licht", li), "ohne Lichtschalter kein Licht-Eintrag");
     g_doors.bus.keyStart = false; bus["elec_busbar_main_sw"] = 1; bus["antrieb_getr_gangvorwahl"] = 1; wait(0.1f);
