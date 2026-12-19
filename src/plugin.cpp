@@ -338,7 +338,8 @@ static void pedal(u8* v, size_t off, float value, bool& held) {
     else if (held) { field<float>(v, off) = 0; held = false; }   // danach gilt wieder die Tastatur
 }
 
-static void drive(u8* player, float dt) {
+// Neuer Bus: Tueren, Motor und Anmeldecode auslesen. Auch ohne Controller, die Fahrplanauswahl braucht es.
+static u8* knowBus(u8* player) {
     u8* v = field<u8*>(player, V_PARENT);
     if (!v) v = player;
     if (v != g_lastVehicle) {
@@ -351,6 +352,11 @@ static void drive(u8* player, float dt) {
             logf("%s: Tuertasten %s, 3. Tuer %s, Motor aus %s", path, b.combined ? "je Tuer" : "je Fluegel", b.third ? "ja" : "nein", b.keyStart ? "ueber Zuendschluessel" : "eigene Taste");
         }
     }
+    return v;
+}
+
+static void drive(u8* player, float dt) {
+    u8* v = knowBus(player);
     if (field<u8>(v, V_AI)) return;             // KI faehrt
 
     if (g_cfg.disableOmsiCtrl && mem<u8>(G_CTRL_ENABLED)) {
@@ -665,6 +671,7 @@ static void step(float dt) {
     g_varValue = g_varNew;                       // Werte des letzten Bildes uebernehmen
     std::fill(g_varNew.begin(), g_varNew.end(), NAN);
     buttons(v != nullptr && !g_paused, dt);
+    if (v && !g_paused) knowBus(v);
     ui::g_keySelect = ui::parseKey(g_cfg.keySelect);
     ui::g_keyTrip = ui::parseKey(g_cfg.keyTrip);
     ui::keyboard(v && !g_paused);
@@ -721,7 +728,7 @@ void __stdcall PluginStart(void*) {
     }
     QueryPerformanceFrequency(&g_freq); QueryPerformanceCounter(&g_last);
     g_active = versionOk();
-    logf("OmsiBetterControl 2.0.1 gestartet, %d Ereignisse, XInput %s", (int)g_triggers.size(), g_xinput ? "ok" : "FEHLT");
+    logf("OmsiBetterControl 2.0.2 gestartet, %d Ereignisse, XInput %s", (int)g_triggers.size(), g_xinput ? "ok" : "FEHLT");
     logf(g_active ? "OMSI-Version passt (2.3.004)" : "Diese OMSI-Version wird nicht unterstuetzt (noetig: 2.3.004) - Plugin bleibt inaktiv");
     if (g_active) installOverlay();
 }

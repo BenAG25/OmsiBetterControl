@@ -174,6 +174,15 @@ static void keyTests() {
     ui::Hotkey k = ui::parseKey("Strg+F10"); CHECK(k.ctrl && !k.alt && k.vk == VK_F10, "Strg+F10"); CHECK(!ui::parseKey("").vk && !ui::parseKey("Quatsch").vk && !ui::parseKey("F13").vk && !ui::parseKey("X+U").vk, "leer oder falsch: keine Taste");
     ui::g_keyDown = ui::realKey; g_pad.connected = true;
 }
+static void newBusTests() {      // ohne Controller gesetzter Fahrplan: der Anmeldecode muss trotzdem da sein
+    std::string dir = g_dir; FILE* f; CreateDirectoryA("build", nullptr);
+    if (!fopen_s(&f, "build\\t_code.txt", "w")) { fputs("[const]\nafr_code\n2105\n", f); fclose(f); }
+    if (!fopen_s(&f, "build\\t_code.bus", "w")) { fputs("[constfile]\n1\nt_code.txt\n", f); fclose(f); }
+    const char* old = field<const char*>(type_, T_PATH); field<const char*>(type_, T_PATH) = astr("build\\t_code.bus"); g_dir = "build\\"; g_lastVehicle = nullptr; g_doors = DoorState(); g_pad.connected = false;
+    frames(1); CHECK(g_lastVehicle == veh && g_doors.bus.driverCode == 2105, "neuer Bus ohne Controller: Anmeldecode bekannt");
+    g_dir = dir; field<const char*>(type_, T_PATH) = old; g_lastVehicle = nullptr; g_doors = DoorState(); g_pad.connected = true; frames(1);
+    DeleteFileA("build\\t_code.txt"); DeleteFileA("build\\t_code.bus");
+}
 static void trafficTests() {
     u8* o = g_ai[1]; field<int>(o, V_TILE) = 3; field<float>(o, 4) = 100; field<float>(o, 12) = 60;
     CHECK(tt::occupied(veh, 3, 100, 50, 0) && !tt::occupied(veh, 3, 103, 50, 0) && !tt::occupied(veh, 3, 100, 30, 0) && !tt::occupied(veh, 2, 100, 50, 0), "Haltestelle besetzt: nur Bus in der eigenen Spur zaehlt");
@@ -231,7 +240,7 @@ int main(int argc, char** argv) {
     field<const char*>(map_, 0x154) = astr((g_dir + "t_global.cfg").c_str());
     for (int& l : g_latched) l = -1; InitializeCriticalSection(&g_viewLock); loadConfig(); g_cfg.optimal = g_cfg.buttons = true; loadTriggers(); g_pad.connected = true; g_active = true;
     world(); frames(3);
-    dataTests(); traffic(); selectTests(); runTests(); blockedTests(); keyTests(); trafficTests(); mapTests(); laneTests(); ibisTests(); ui::shutdown(); CHECK(g_active, "kein Absturz waehrend der Tests");
+    dataTests(); traffic(); selectTests(); runTests(); blockedTests(); keyTests(); newBusTests(); trafficTests(); mapTests(); laneTests(); ibisTests(); ui::shutdown(); CHECK(g_active, "kein Absturz waehrend der Tests");
     remove((g_dir + "t_global.cfg").c_str()); remove((g_dir + "t_b.map").c_str());
     printf("\n%s (%d Fehler)\n", fails ? "FEHLGESCHLAGEN" : "ALLE FAHRPLAN-TESTS BESTANDEN", fails); return fails != 0;
 }
