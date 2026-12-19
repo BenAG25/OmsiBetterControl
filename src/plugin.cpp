@@ -11,6 +11,7 @@
 #include "steering.h"
 #include "menu.h"
 #include "doors.h"
+#include "engine.h"
 #include "overlay.h"
 
 typedef unsigned char u8;
@@ -90,7 +91,7 @@ struct Pad { bool connected = false; float lx = 0, rx = 0, ry = 0, lt = 0, rt = 
 struct Setting { const wchar_t* name; const wchar_t* info; const char* section; const char* key; bool Config::*value; };
 static const Setting SETTINGS[] = {
     {L"Optimale Xbox-Belegung", L"Steuerkreuz: T\u00FCren, B: Feststellbremse, LB/RB: Blinker, R3: Kamera, L3: Hupe", "Allgemein", "OptimaleBelegung", &Config::optimal},
-    {L"Schnellmen\u00FC", L"X halten: Fahrer, Y halten: Fahrg\u00E4ste", "Allgemein", "Schnellmenue", &Config::menu},
+    {L"Schnellmen\u00FC", L"Y halten: Fahrer, X halten: Fahrg\u00E4ste", "Allgemein", "Schnellmenue", &Config::menu},
     {L"Lenkung", L"Linker Stick dreht das Lenkrad", "Allgemein", "Lenkung", &Config::steering},
     {L"Gas und Bremse", L"RT und LT", "Allgemein", "Pedale", &Config::pedals},
     {L"Kamera", L"Rechter Stick bewegt die Kamera", "Allgemein", "Kamera", &Config::camera},
@@ -105,6 +106,7 @@ static Config g_cfg;
 static bool g_settingsOpen = false, g_omsiCtrlOff = false;
 static int g_settingsRow = 0;
 static DoorState g_doors;
+static EngineState g_engine;
 static Pad g_pad;
 static SteerState g_steer;
 static float g_camVX = 0, g_camVY = 0;
@@ -336,13 +338,13 @@ static void drive(u8* player, float dt) {
     u8* v = field<u8*>(player, V_PARENT);
     if (!v) v = player;
     if (v != g_lastVehicle) {
-        g_lastVehicle = v; g_steer = SteerState(); g_gasHeld = g_brakeHeld = false; g_doors = DoorState(); g_blinkerGuess = 0;
+        g_lastVehicle = v; g_steer = SteerState(); g_gasHeld = g_brakeHeld = false; g_doors = DoorState(); g_engine = EngineState(); g_blinkerGuess = 0;
         logf("Spielerfahrzeug erkannt");
         u8* type = field<u8*>(v, V_TYPE);
         const char* path = type ? field<const char*>(type, T_PATH) : nullptr;      // "vehicles\...\x.bus", ab OMSI-Ordner
         if (path) {
             BusInfo b = g_doors.bus = readBus(g_dir + "..\\" + path);
-            logf("%s: Tuertasten %s, 3. Tuer %s, Motor aus %s", path, b.combined ? "je Tuer" : "je Fluegel", b.third ? "ja" : "nein", b.shutdownKey ? "eigene Taste" : "ueber Starttaste");
+            logf("%s: Tuertasten %s, 3. Tuer %s, Motor aus %s", path, b.combined ? "je Tuer" : "je Fluegel", b.third ? "ja" : "nein", b.keyStart ? "ueber Zuendschluessel" : "eigene Taste");
         }
     }
     if (field<u8>(v, V_AI)) return;             // KI faehrt
@@ -416,9 +418,18 @@ static void pulse(const std::string& action) {
 static float speedKmh() { return g_lastVehicle ? std::fabs(field<float>(g_lastVehicle, V_SPEED)) * 3.6f : 0; }
 
 struct Host : MenuHost {
-    bool var(const char* n, float& v) override { return busVar(n, v); }
-    void trigger(const char* n) override { if (!doorAction(*this, g_doors, n, speedKmh())) { int t = triggerIndex(n); if (t >= 0) g_pulse[t] = 3; } }
-    void hold(const char* n) override { if (!g_doors.bus.shutdownKey && !strcmp(n, "kw_m_engineshutdown")) n = "kw_m_enginestart"; int t = triggerIndex(n); if (t >= 0) g_menuHeld[t] = 1; }
+    bool var(const char* n, float& v) override {
+        if (!strcmp(n, "motor")) { v = (float)(g_engine.goal >= 0 ? g_engine.goal : engineNow(*this, g_doors.bus)); return v >= 0; }
+        if (!strcmp(n, "licht")) return busVar("cp_licht_standlicht_sw", v) || (!g_doors.bus.keyStart && busVar("cp_schluessel_rot", v));
+        return busVar(n, v);
+    }
+    void trigger(const char* n) override {
+        if (doorAction(*this, g_doors, n, speedKmh()) || engineAction(g_engine, n)) return;
+        int t = triggerIndex(n);
+        if (t >= 0) g_pulse[t] = 3;
+    }
+    void hold(const char* n) override { int t = triggerIndex(n); if (t >= 0) g_menuHeld[t] = 1; }
+    bool has(const char* n) override { return triggerIndex(n) < 0 || g_doors.bus.has(n); }      // eigene Befehle (tuer1, motor_an) gehen immer
 };
 static Host g_host;
 
@@ -493,7 +504,7 @@ static void buttons(bool inBus, float dt) {
         g_menuButton = down & BUTTON_MASK[B_X] ? B_X : B_Y;
         g_menuTime = 0;
         g_menuUsed = false;
-        menuOpen(g_host, g_menu, g_menuButton == B_X ? driverMenu() : passengerMenu());
+        menuOpen(g_host, g_menu, g_menuButton == B_Y ? driverMenu() : passengerMenu());
     }
     int dx = 0, dy = 0, heldX = 0;
     const WORD dpad = 0x0F;
@@ -524,7 +535,7 @@ static void buttons(bool inBus, float dt) {
     for (u8& h : g_menuHeld) h = 0;
     MenuView view;
     menuStep(g_host, g_menu, dx, dy, heldX, dt, view);
-    if (inBus) doorStep(g_host, g_doors, dt, speedKmh());
+    if (inBus) { doorStep(g_host, g_doors, dt, speedKmh()); engineStep(g_host, g_engine, g_doors.bus, dt); }
     if (inBus && g_doors.hintTime > 0) view.hint = g_doors.hint;
     if (g_settingsOpen) {
         for (const Setting& s : SETTINGS) view.rows.push_back({s.name, s.info, g_cfg.*s.value});
@@ -681,7 +692,7 @@ void __stdcall PluginStart(void*) {
     }
     QueryPerformanceFrequency(&g_freq); QueryPerformanceCounter(&g_last);
     g_active = versionOk();
-    logf("OmsiBetterControl 1.4 gestartet, %d Ereignisse, XInput %s", (int)g_triggers.size(), g_xinput ? "ok" : "FEHLT");
+    logf("OmsiBetterControl 1.5 gestartet, %d Ereignisse, XInput %s", (int)g_triggers.size(), g_xinput ? "ok" : "FEHLT");
     logf(g_active ? "OMSI-Version passt (2.3.004)" : "Diese OMSI-Version wird nicht unterstuetzt (noetig: 2.3.004) - Plugin bleibt inaktiv");
     if (g_active) installOverlay();
 }

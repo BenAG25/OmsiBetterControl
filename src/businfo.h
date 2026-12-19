@@ -2,13 +2,16 @@
 #pragma once
 #include <cstdio>
 #include <cstdlib>
+#include <set>
 #include <string>
 #include <vector>
 
 struct BusInfo {
     bool combined = false;      // Tuertaste 1 schaltet beide Fluegel der Vordertuer, Tuertaste 2 die hintere Tuer
     bool third = true;          // das Modell hat wirklich eine dritte Tuer (der kurze MAN hat sie nur im Skript)
-    bool shutdownKey = true;    // eigene Taste fuer "Motor aus", sonst schaltet die Starttaste ihn auch ab
+    bool keyStart = false;      // Zuendschluessel: die Starttaste schaltet auch Zuendung und Motor aus
+    std::set<std::string> triggers;     // alle Ereignisse, die der Bus kennt (leer = unbekannt)
+    bool has(const std::string& t) const { return triggers.empty() || triggers.count(t) > 0; }
 };
 
 inline std::vector<std::string> readLines(const std::string& path) {
@@ -47,8 +50,7 @@ inline BusInfo readBus(const std::string& bus, bool coupled = false) {
         auto c = readLines(f);
         for (size_t i = 0; i + 1 < c.size(); i++) if (c[i] == "door_ManBackDoorFrontDoorCombined") r.combined = atof(c[i + 1].c_str()) > 0.5;
     }
-    bool start = false, stop = false;
-    for (auto& f : scripts) for (auto& s : readLines(f)) { start |= s == "{trigger:kw_m_enginestart}"; stop |= s == "{trigger:kw_m_engineshutdown}"; }
-    r.shutdownKey = stop || !start;
+    for (auto& f : scripts) for (auto& s : readLines(f)) if (!s.compare(0, 9, "{trigger:")) r.triggers.insert(s.substr(9, s.find('}') - 9));
+    r.keyStart = r.triggers.count("kw_m_enginestart") && !r.triggers.count("kw_m_engineshutdown");
     return r;
 }

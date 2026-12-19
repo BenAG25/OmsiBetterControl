@@ -124,6 +124,7 @@ static void drawIcon(Pic& p, Icon i) {
     case I_WIPER_OFF: windshield(p, 8); p.line(6, {{43, 8}, {57, 22}}); p.line(6, {{57, 8}, {43, 22}}); break;
     case I_ENGINE: engine(p); p.cutBegin(); { SolidBrush b(Color(0, 255, 255, 255)); PointF q[] = {{60, 36}, {45, 56}, {54, 56}, {49, 71}, {65, 50}, {56, 50}}; p.g.FillPolygon(&b, q, 6); } p.cutEnd(); break;
     case I_ENGINE_OFF: engine(p); p.slash(); break;
+    case I_KEY: p.arc(9, 30, 50, 17, 17, 0, 360); p.line(9, {{47, 50}, {90, 50}}); p.line(8, {{72, 50}, {72, 66}}); p.line(8, {{86, 50}, {86, 70}}); break;
     case I_BLINK_L: arrow(p, true, true); arrow(p, false, false); break;
     case I_BLINK: arrow(p, true, false); arrow(p, false, false); break;
     case I_BLINK_R: arrow(p, true, false); arrow(p, false, true); break;

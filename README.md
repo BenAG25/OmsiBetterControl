@@ -21,8 +21,8 @@ Im Spiel ist nichts einzustellen. Solange der Controller verbunden ist, schaltet
 | Steuerkreuz rechts | 2. Tür auf / zu |
 | Steuerkreuz runter | 3. Tür auf / zu |
 | Steuerkreuz links | alle Türen auf / zu |
-| **X halten** | Schnellmenü Fahrer, kurz antippen: Haltestellenbremse |
-| **Y halten** | Schnellmenü Fahrgäste, kurz antippen: Feststellbremse |
+| **X halten** | Schnellmenü Fahrgäste, kurz antippen: Haltestellenbremse |
+| **Y halten** | Schnellmenü Fahrer, kurz antippen: Feststellbremse |
 | **Ansicht + Menü zusammen** | Einstellungen |
 | B | Feststellbremse an / aus |
 | A, Ansicht, Menü | frei |
@@ -40,8 +40,8 @@ Solange du den Controller benutzt, ist der Mauszeiger ausgeblendet. Sobald du di
 
 X oder Y gedrückt halten und mit dem Steuerkreuz bedienen: links/rechts wählt die Funktion, hoch/runter schaltet sofort um. Loslassen schließt das Menü. Lenken, Gas und Bremse gehen dabei weiter.
 
-- **X:** Batterie, Fahrerlicht, Scheibenwischer, Feststellbremse, **Gangwahlschalter** (Start), Motor, Blinker, Licht, Fernlicht, Warnblinker, Nebelschlussleuchte, Traktionskontrolle
-- **Y:** Kneeling, Innenlicht oben und unten, **Haltestellenbremse** (Start), Tür 1, Tür 2, Kinderwagen
+- **Y:** Batterie, Fahrerlicht, Scheibenwischer, Feststellbremse, **Gangwahlschalter** (Start), Motor (Aus, Zündung, An), Blinker, Licht, Fernlicht, Warnblinker, Nebelschlussleuchte, Traktionskontrolle
+- **X:** Kneeling, Innenlicht oben und unten, **Haltestellenbremse** (Start), Tür 1, Tür 2, Kinderwagen
 
 Das Menü zeigt den echten Zustand des Busses. Was ein Bus nicht hat, wird ausgeblendet. Abschalten: `Schnellmenue=0` in der INI.
 

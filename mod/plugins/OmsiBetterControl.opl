@@ -4,7 +4,9 @@ OmsiBetterControl - Xbox-Controller fuer OMSI 2
 OmsiBetterControl.dll
 
 [varlist]
-24
+26
+cp_licht_standlicht_sw
+cp_schluessel_rot_mode
 bremse_halte
 doorTarget_23
 doorTarget_45

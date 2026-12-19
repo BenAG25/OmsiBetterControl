@@ -25,6 +25,19 @@ static void rearDoor(bool request, const char* target, int i, float dt) {   // w
     if (request && bus["bremse_halte"] > 0.5f && bus["bremse_halte_sw"] > 0.5f) { bus[target] = 1; open[i] = 0; }
     if ((open[i] += dt) > 3) bus[target] = 0;
 }
+static void setraKey(const std::string& n, bool press, bool on, float dt) {     // wie cockpit_S315.osc
+    static float crank = 0; static bool start = false;
+    float &mode = bus["cp_schluessel_rot_mode"], &run = bus["engine_on"], &rpm = bus["engine_n"], &pow = bus["elec_busbar_main_sw"];
+    if (n == "cp_batterietrennschalter_toggle" && press) { pow = mode = mode == 0 ? 1.f : 0.f; }
+    if (n != "kw_m_enginestart") return;
+    if (press) { if (mode < 2) mode = 2, pow = 1; else if (run > 0) mode = 1; else { mode = 3; start = rpm < 100 && bus["antrieb_getr_gangvorwahl"] == 1; } }
+    if (!on && mode == 3) { mode = 2; start = false; }
+    crank = start && mode == 3 ? crank + dt : 0;
+    if (crank > 0 && run == 0) rpm = std::min(130.f, rpm + 300 * dt);                 // Anlasser dreht den Motor langsam
+    if (crank > 1.5f) run = 1, rpm = 600;
+    if (mode < 2) run = 0; else if (rpm > 150) run = 1;                          // Zuendung zu frueh wieder an: laeuft weiter
+    if (run == 0 && crank == 0) rpm = std::max(0.f, rpm - 300 * dt);
+}
 static void busFrame(float dt = 0.01f) {
     bool rearOpen = !g_doors.bus.combined && (bus["doorTarget_23"] > 0 || bus["doorTarget_45"] > 0);
     if (bus["bremse_halte_sw"] > 0.5f) { if (std::fabs(field<float>(veh, V_SPEED)) * 3.6f < 2 && !noPower) bus["bremse_halte"] = 1; }
@@ -49,7 +62,9 @@ static void busFrame(float dt = 0.01f) {
         if (press && n == "automatic_R") bus["antrieb_getr_gangvorwahl"] = 0;
         if (press && n == "kw_scheinwerfer_toggle") key = key < 0.8f ? 1.f : 0.f;
         if (press && n == "kw_standlicht_toggle") key = key > 0.8f || key < 0.2f ? 0.5f : 0.f;
-        if (n == "kw_m_enginestart") { starter = on ? starter + dt : 0; if (starter > 1) bus["engine_on"] = 1, bus["engine_n"] = 600; }
+        if (g_doors.bus.keyStart) { setraKey(n, press, on != 0, dt); continue; }
+        tog("cp_batterietrennschalter_toggle", "elec_busbar_main_sw");
+        if (n == "kw_m_enginestart" && bus["elec_busbar_main_sw"] > 0.5f && bus["antrieb_getr_gangvorwahl"] == 1) { starter = on ? starter + dt : 0; if (starter > 1) bus["engine_on"] = 1, bus["engine_n"] = 600; }
         if (n == "kw_m_engineshutdown") {       // zu frueh losgelassen: Motor springt wieder an
             if (on) { bus["engine_on"] = 0; bus["engine_n"] = std::max(0.f, bus["engine_n"] - 300 * dt); }
             else if (bus["engine_n"] > 50) bus["engine_on"] = 1;
@@ -73,11 +88,11 @@ static void busInfoTests() {
     put(d + "setra.bus", "[model]\r\nt_m2\r\n[script]\r\n1\r\nt_s\r\n[constfile]\r\n2\r\nt_weg\r\nt_c1\r\n");
     put(d + "gelenk.bus", "[model]\r\nt_m2\r\n[script]\r\n1\r\nt_s2\r\n[constfile]\r\n1\r\nt_c0\r\n[couple_back]\r\nt_hinten.bus\r\nfalse\r\n"); put(d + "hinten.bus", "[model]\r\nt_m3\r\n");
     BusInfo a = readBus(d + "setra.bus"), b = readBus(d + "gelenk.bus"), c = readBus(d + "gibtsnicht.bus");
-    CHECK(a.combined && !a.third && !a.shutdownKey, "Busdatei: Setra erkannt"); CHECK(!b.combined && b.third && b.shutdownKey, "Busdatei: Gelenkbus erkannt"); CHECK(!c.combined && c.third && c.shutdownKey, "fehlende Datei: Standard");
+    CHECK(a.combined && !a.third && a.keyStart && a.has("kw_m_enginestart") && !a.has("cp_kneeling_toggle"), "Busdatei: Setra erkannt"); CHECK(!b.combined && b.third && !b.keyStart, "Busdatei: Gelenkbus erkannt"); CHECK(!c.combined && c.third && !c.keyStart && c.has("egal"), "fehlende Datei: Standard");
     for (const char* f : {"c1", "c0", "s", "s2", "m2", "m3", "setra.bus", "gelenk.bus", "hinten.bus"}) remove((d + f).c_str());
     const std::string omsi = "C:\\Program Files (x86)\\Steam\\steamapps\\common\\OMSI 2\\vehicles\\";      // nur wenn OMSI da ist
     for (const char* f : {"TH_Ueberlandbus\\S315UL_94_Automatik.bus", "TH_Ueberlandbus\\S317UL_Euro3.bus", "MAN_NL_NG\\MAN_EN92_main.bus", "MAN_NL_NG\\MAN_GN92_main.bus"}) if (!readLines(omsi + f).empty()) {
-        BusInfo i = readBus(omsi + f); bool th = f[0] == 'T'; CHECK(i.combined == th && i.third == !!strstr(f, "GN92") && i.shutdownKey == !th, "echter Bus %s (je Tuer %d, 3. Tuer %d, Motortaste %d)", f, i.combined, i.third, i.shutdownKey); }
+        BusInfo i = readBus(omsi + f); bool th = f[0] == 'T'; CHECK(i.combined == th && i.third == !!strstr(f, "GN92") && i.keyStart == th, "echter Bus %s (je Tuer %d, 3. Tuer %d, Zuendschluessel %d)", f, i.combined, i.third, i.keyStart); }
 }
 static void cursorTests() {
     g_getCursorPos = fakeCursorPos; g_cfg.hideCursor = true; reset(0); g_pad.buttons = 0; wait(2.5f); int normal = cursorCount();
@@ -135,7 +150,7 @@ static void newLayoutTests() {
     int mode = 0; mem<int*>(G_VIEW_MODE) = &mode; tap(B_R3); CHECK(std::string(g_cmdName) == "view_set_outside", "R3: von innen nach aussen"); mode = 2; tap(B_R3); CHECK(std::string(g_cmdName) == "view_set_driver", "R3: von aussen nach innen");
     g_pad.buttons = BUTTON_MASK[B_L3]; busFrame(); CHECK(busPrev["horn"], "L3: Hupe"); letGo();
     g_cmdCount = 0; for (Button b : {B_A, B_BACK, B_START}) { g_pad.buttons = BUTTON_MASK[b]; wait(0.1f); bool any = false; for (auto& p : busPrev) any |= p.second; CHECK(!any && !g_cmdCount, "%s ist frei", BUTTON_NAMES[b]); letGo(); }
-    hold(B_X); tap(B_UP); CHECK(bus["antrieb_getr_gangvorwahl"] == 1 || bus["antrieb_getr_gangvorwahl"] == 4, "Steuerkreuz im Schnellmenue schaltet den Gang"); CHECK(front(0), "und keine Tuer"); letGo();
+    hold(B_Y); tap(B_UP); CHECK(bus["antrieb_getr_gangvorwahl"] == 1 || bus["antrieb_getr_gangvorwahl"] == 4, "Steuerkreuz im Schnellmenue schaltet den Gang"); CHECK(front(0), "und keine Tuer"); letGo();
     // --- Blinker: LB, LB, LB = an, aus, an
     for (int k = 0; k < 3; k++) { g_pad.buttons = BUTTON_MASK[B_LB]; busFrame(); bool on = k != 1; CHECK(busPrev["blinker_left_set"] == on && busPrev["blinker_off"] == !on, "LB zum %d. Mal: %s", k + 1, on ? "an" : "aus"); letGo(); bus["lights_sw_blinker"] = on; wait(0.1f); }
     bus["lights_sw_blinker"] = 0; wait(0.1f);
@@ -165,12 +180,12 @@ static void menuTests() {
     bus.erase("cp_kneeling_sw");
     for (const Menu* m : {&driverMenu(), &passengerMenu()}) for (auto& it : m->items) for (auto& o : it.options) for (auto& r : o.reqs) {
         bool v = std::find(g_varNames.begin(), g_varNames.end(), r.var) != g_varNames.end();
-        DoorState ds; if (!v || (triggerIndex(r.trigger) < 0 && !doorAction(g_host, ds, r.trigger, 0)) || (r.altTrigger && triggerIndex(r.altTrigger) < 0)) CHECK(false, "fehlt in der .opl: %s / %s", r.var, r.trigger);
+        DoorState ds; EngineState es; bool own = !strcmp(r.var, "motor") || !strcmp(r.var, "licht"); if ((!v && !own) || (triggerIndex(r.trigger) < 0 && !doorAction(g_host, ds, r.trigger, 0) && !engineAction(es, r.trigger)) || (r.altTrigger && triggerIndex(r.altTrigger) < 0)) CHECK(false, "fehlt in der .opl: %s / %s", r.var, r.trigger);
     }
     bus["antrieb_getr_gangvorwahl"] = 1;
     reset(0); g_pad.buttons = 0; wait(0.1f); g_cmdCount = 0;
     tap(B_X); CHECK(bus["bremse_halte_sw"] == 1 && g_view.alpha == 0, "X kurz = Haltestellenbremse, kein Menue");
-    hold(B_X); CHECK(g_view.alpha == 1 && shown() == L"Gangwahlschalter=N", "X halten oeffnet das Menue beim Gang, zeigt N");
+    hold(B_Y); CHECK(g_view.alpha == 1 && shown() == L"Gangwahlschalter=N", "Y halten oeffnet das Menue beim Gang, zeigt N");
     tap(B_UP); wait(0.1f); CHECK(bus["antrieb_getr_gangvorwahl"] == 4 && shown() == L"Gangwahlschalter=D", "hoch = D");
     tap(B_UP); CHECK(bus["antrieb_getr_gangvorwahl"] == 4, "oben ist Schluss");
     tap(B_DOWN); tap(B_DOWN); CHECK(bus["antrieb_getr_gangvorwahl"] == 0, "zweimal runter = R");
@@ -179,10 +194,27 @@ static void menuTests() {
     tap(B_UP); CHECK(bus["cp_wischer_einaus_sw"] == 1, "Wischer an");
     tap(B_DOWN); tap(B_DOWN); CHECK(bus["cp_wischer_einaus_sw"] == 0 && bus["cp_wischer_intervall_sw"] == 0, "Wischer aus");
     letGo(); CHECK(g_view.alpha == 0 && bus["bremse_halte_sw"] == 1, "Loslassen schliesst, Haltestellenbremse unveraendert");
-    hold(B_X); CHECK(shown().find(L"Gangwahlschalter") == 0, "startet wieder beim Gang");
-    tap(B_RIGHT); tap(B_UP); letGo(); wait(1.2f); CHECK(bus["engine_on"] == 1 && !busPrev["kw_m_enginestart"], "Motor startet auch nach dem Loslassen, Anlasser geht aus");
-    hold(B_X); tap(B_RIGHT); tap(B_DOWN); letGo(); wait(3); CHECK(bus["engine_on"] == 0 && bus["engine_n"] < 20 && !busPrev["kw_m_engineshutdown"], "Motor aus bleibt aus");
-    hold(B_X); for (int i = 0; i < 3; i++) tap(B_RIGHT); CHECK(shown() == L"Licht=Aus", "Licht erreicht");
+    hold(B_Y); CHECK(shown().find(L"Gangwahlschalter") == 0, "startet wieder beim Gang");
+    letGo(); bus["elec_busbar_main_sw"] = 0; bus["engine_on"] = bus["engine_n"] = 0; bus["antrieb_getr_gangvorwahl"] = 4; wait(0.1f);
+    auto motor = [](Button b) { hold(B_Y); tap(B_RIGHT); if (b != B_COUNT) tap(b); std::wstring s = shown(); letGo(); return s; };
+    for (bool key : {false, true}) {
+        g_doors.bus.keyStart = key; const char* w = key ? "Setra" : "MAN"; auto power = [] { return bus["elec_busbar_main_sw"] > 0; };
+        auto quiet = [] { return !busPrev["kw_m_enginestart"] && !busPrev["kw_m_engineshutdown"]; };
+        bus["antrieb_getr_gangvorwahl"] = 4;
+        CHECK(motor(B_COUNT) == L"Motor=Aus", "%s: Motor aus", w);
+        CHECK(motor(B_UP) == L"Motor=Z\u00FCndung", "%s: ein Schritt = Zuendung", w); wait(3); CHECK(power() && bus["engine_on"] == 0 && quiet() && motor(B_COUNT) == L"Motor=Z\u00FCndung", "%s: Zuendung an, Motor steht", w);
+        CHECK(motor(B_UP) == L"Motor=An", "%s: zweiter Schritt = An", w); wait(2.5f); CHECK(bus["engine_on"] == 1 && bus["antrieb_getr_gangvorwahl"] == 1 && quiet() && motor(B_COUNT) == L"Motor=An", "%s: Motor laeuft (von D automatisch auf N), Anlasser aus", w);
+        motor(B_DOWN); wait(6); CHECK(bus["engine_on"] == 0 && bus["engine_n"] < 20 && power() && quiet() && motor(B_COUNT) == L"Motor=Z\u00FCndung", "%s: zurueck auf Zuendung, Motor bleibt aus", w);
+        motor(B_DOWN); wait(2); CHECK(!power() && bus["engine_on"] == 0 && motor(B_COUNT) == L"Motor=Aus", "%s: ganz aus", w);
+        hold(B_Y); tap(B_RIGHT); tap(B_UP); tap(B_UP); letGo(); wait(5); CHECK(bus["engine_on"] == 1, "%s: zweimal schnell hoch startet", w);
+        hold(B_Y); tap(B_RIGHT); tap(B_DOWN); tap(B_DOWN); letGo(); wait(8); CHECK(bus["engine_on"] == 0 && !power(), "%s: zweimal schnell runter stellt alles ab", w);
+        wait(21); CHECK(quiet() && g_engine.goal < 0, "%s: nichts bleibt haengen", w);
+    }
+    bus["cp_licht_standlicht_sw"] = 1; wait(0.1f); float li; CHECK(g_host.var("licht", li) && li == 1, "Setra: Licht kommt vom Lichtschalter, nicht vom Zuendschluessel");
+    bus.erase("cp_licht_standlicht_sw"); wait(0.1f); CHECK(!g_host.var("licht", li), "ohne Lichtschalter kein Licht-Eintrag");
+    g_doors.bus.keyStart = false; bus["elec_busbar_main_sw"] = 1; bus["antrieb_getr_gangvorwahl"] = 1; wait(0.1f);
+    g_doors.bus.triggers = {"cp_fahrerlicht_toggle"}; float kv = 1; CHECK(!g_host.has("cp_kneeling_toggle") && g_host.has("cp_fahrerlicht_toggle") && g_host.has("motor_an"), "nicht schaltbare Punkte fallen weg"); g_doors.bus.triggers.clear(); (void)kv;
+    hold(B_Y); for (int i = 0; i < 3; i++) tap(B_RIGHT); CHECK(shown() == L"Licht=Aus", "Licht erreicht");
     tap(B_UP); CHECK(bus["cp_schluessel_rot"] == 0.5f, "Standlicht"); tap(B_UP); CHECK(bus["cp_schluessel_rot"] == 1, "Abblendlicht");
     tap(B_DOWN); CHECK(bus["cp_schluessel_rot"] == 0.5f, "zurueck auf Standlicht"); tap(B_DOWN); CHECK(bus["cp_schluessel_rot"] == 0, "Licht aus");
     g_pad.buttons |= BUTTON_MASK[B_RIGHT]; wait(1.5f); CHECK(shown() == L"Traktionskontrolle=An", "gedrueckt halten laeuft bis ans Ende"); letGo();
@@ -194,7 +226,7 @@ static void menuTests() {
         CHECK(g_view.alpha == 1 && field<float>(veh, V_BRAKE) > 0.99f && field<float>(veh, V_THROTTLE) == 0, "Bremse geht bei offenem Menue");
         g_pad.lt = 0; letGo();
     }
-    hold(B_Y); CHECK(shown() == L"Haltestellenbremse=An", "Y halten = Fahrgast-Menue");
+    hold(B_X); CHECK(shown() == L"Haltestellenbremse=An", "X halten = Fahrgast-Menue");
     tap(B_RIGHT); tap(B_UP); wait(0.8f); CHECK(front(1) && shown() == L"T\u00FCr 1=Auf", "Tuer 1 auf");
     for (int i = 0; i < 6; i++) tap(B_LEFT); CHECK(shown().find(L"Innenlicht oben") == 0, "Kneeling ausgeblendet, weil der Bus es nicht hat");
     letGo(); CHECK(g_cmdCount == 0, "Steuerkreuz loest im Menue nichts anderes aus");

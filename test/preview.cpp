@@ -27,7 +27,7 @@ int wmain(int, wchar_t** a) {
     for (const Menu* m : {&driverMenu(), &passengerMenu()}) for (auto& it : m->items) for (auto& o : it.options) for (auto& r : o.reqs) vars[r.var] = 0;
     vars["antrieb_getr_gangvorwahl"] = 1; vars["bremse_feststell"] = 1; vars["elec_busbar_main_sw"] = 1; vars["cp_licht_unterdeck_sw"] = 1; vars["engine_on"] = 1; vars["bremse_halte_sw"] = 1;
     int bad = 0;
-    struct { const Menu* m; int move; float extra; const wchar_t* f; } shots[] = {{&driverMenu(), 0, 1, L"fahrer.png"}, {&driverMenu(), 7, 1, L"fahrer_ende.png"}, {&driverMenu(), 1, 0.04f, L"animation.png"}, {&passengerMenu(), 1, 1, L"fahrgast.png"}};
+    struct { const Menu* m; int move; float extra; const wchar_t* f; } shots[] = {{&driverMenu(), 0, 1, L"fahrer.png"}, {&driverMenu(), 1, 1, L"motor.png"}, {&driverMenu(), 7, 1, L"fahrer_ende.png"}, {&driverMenu(), 1, 0.04f, L"animation.png"}, {&passengerMenu(), 1, 1, L"fahrgast.png"}};
     for (auto& s : shots) {
         MenuState st; MenuView v; menuOpen(host, st, *s.m);
         for (int i = 0; i < 40; i++) menuStep(host, st, 0, 0, 0, 0.01f, v);
@@ -42,7 +42,7 @@ int wmain(int, wchar_t** a) {
     }
     {
         MenuView v; v.row = 1; v.hint = L"T\u00FCr \u00F6ffnet, sobald der Bus steht";
-        v.rows = {{L"Optimale Xbox-Belegung", L"", true}, {L"Schnellmen\u00FC", L"X halten: Fahrer, Y halten: Fahrg\u00E4ste", true}, {L"Lenkung", L"", true}, {L"Gas und Bremse", L"", true}, {L"Kamera", L"", true},
+        v.rows = {{L"Optimale Xbox-Belegung", L"", true}, {L"Schnellmen\u00FC", L"Y halten: Fahrer, X halten: Fahrg\u00E4ste", true}, {L"Lenkung", L"", true}, {L"Gas und Bremse", L"", true}, {L"Kamera", L"", true},
                   {L"Kamera hoch/runter tauschen", L"", false}, {L"Tasten", L"", true}, {L"OMSI-Controllersteuerung abschalten", L"", true}};
         d->BeginScene(); d->Clear(0, nullptr, D3DCLEAR_TARGET, 0xFF6C7480, 1, 0); overlay::render(d, v); d->EndScene();
         bad += save(d, std::wstring(a[1]) + L"\\einstellungen.png");
