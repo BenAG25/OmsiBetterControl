@@ -1,0 +1,8 @@
+LIBRARY OmsiBetterControl
+EXPORTS
+  PluginStart
+  PluginFinalize
+  AccessVariable
+  AccessStringVariable
+  AccessSystemVariable
+  AccessTrigger
