@@ -86,7 +86,8 @@ static void newLayoutTests() {
     tap(B_LEFT); wait(4); CHECK(front(0) && bus["bremse_halte"] == 0, "links: alle zu, Bremse los");
     tap(B_LEFT); wait(8); CHECK(front(1) && bus["doorTarget_23"] == 1 && bus["doorTarget_45"] == 1, "links: alle Tueren auf und bleiben offen");
     tap(B_LEFT); wait(5); CHECK(front(0) && bus["doorTarget_23"] == 0 && bus["doorTarget_45"] == 0 && bus["bremse_halte"] == 0, "links: alle Tueren zu");
-    tap(B_DOWN); wait(1); CHECK(bus["doorTarget_23"] == 1 && bus["doorTarget_45"] == 1 && front(0), "runter: hintere Tueren auf");
+    tap(B_DOWN); wait(1); wait(5); CHECK(bus["doorTarget_23"] == 0 && bus["doorTarget_45"] == 1 && front(0), "runter: nur 3. Tuer auf und bleibt offen");
+    tap(B_DOWN); wait(5); CHECK(bus["doorTarget_45"] == 0 && bus["bremse_halte"] == 0, "runter: 3. Tuer zu, Bremse los"); tap(B_RIGHT); wait(1); CHECK(bus["doorTarget_23"] == 1, "2. Tuer wieder auf");
     bus["bremse_halte_sw"] = 0; wait(5); CHECK(bus["doorTarget_23"] == 0 && !g_doors.rear[0], "Bremse von Hand geloest: hintere Tueren gehen zu");
     bus["bremse_halte_sw"] = 1; wait(0.5f); tap(B_UP); wait(1.5f); tap(B_UP); wait(1.5f); CHECK(front(0) && bus["bremse_halte_sw"] == 1, "selbst angezogene Haltestellenbremse bleibt beim Schliessen an");
     bus["bremse_halte_sw"] = 0; wait(1);
@@ -97,6 +98,17 @@ static void newLayoutTests() {
     g_pad.buttons = BUTTON_MASK[B_L3]; busFrame(); CHECK(busPrev["horn"], "L3: Hupe"); letGo();
     g_cmdCount = 0; for (Button b : {B_A, B_B, B_BACK, B_START}) { g_pad.buttons = BUTTON_MASK[b]; wait(0.1f); bool any = false; for (auto& p : busPrev) any |= p.second; CHECK(!any && !g_cmdCount, "%s ist frei", BUTTON_NAMES[b]); letGo(); }
     hold(B_X); tap(B_UP); CHECK(bus["antrieb_getr_gangvorwahl"] == 1 || bus["antrieb_getr_gangvorwahl"] == 4, "Steuerkreuz im Schnellmenue schaltet den Gang"); CHECK(front(0), "und keine Tuer"); letGo();
+    // --- Blinker: LB, LB, LB = an, aus, an
+    for (int k = 0; k < 3; k++) { g_pad.buttons = BUTTON_MASK[B_LB]; busFrame(); bool on = k != 1; CHECK(busPrev["blinker_left_set"] == on && busPrev["blinker_off"] == !on, "LB zum %d. Mal: %s", k + 1, on ? "an" : "aus"); letGo(); bus["lights_sw_blinker"] = on; wait(0.1f); }
+    bus["lights_sw_blinker"] = 0; wait(0.1f);
+    // --- Bus mit fremden Skripten: kennt keine der Variablen
+    auto keys = [](Button b) { std::string r; reset(0); g_pad.buttons = 0; for (int k = 0; k < 9; k++) step(0.01f); g_pad.buttons = BUTTON_MASK[b]; step(0.01f);
+        for (size_t i = 0; i < g_triggers.size(); i++) { u8 x; AccessTrigger((unsigned short)i, &x); if (x) r += g_triggers[i] + " "; } g_pad.buttons = 0; for (int k = 0; k < 9; k++) step(0.01f); return r; };
+    CHECK(keys(B_UP) == "bus_doorfront0 " && keys(B_RIGHT) == "bus_doorfront1 " && keys(B_DOWN) == "bus_dooraft ", "fremder Bus: Steuerkreuz drueckt die OMSI-Tuertasten");
+    std::string l = keys(B_LEFT); CHECK(l.size() == 30 && l.find("front0") != l.npos && l.find("front1") != l.npos, "fremder Bus: links drueckt beide");
+    g_lastVehicle = nullptr; step(0.01f);      // Buswechsel vergisst den gemerkten Blinker
+    CHECK(keys(B_LB) == "blinker_left_set " && keys(B_LB) == "blinker_off " && keys(B_LB) == "blinker_left_set ", "fremder Bus: LB an, aus, an");
+    wait(0.2f);
     // --- Einstellungsmenue
     g_pad.buttons = BUTTON_MASK[B_BACK]; wait(0.1f); g_pad.buttons |= BUTTON_MASK[B_START]; wait(0.1f); letGo();
     CHECK(g_settingsOpen && (int)g_view.rows.size() == SETTING_COUNT, "Ansicht + Menue oeffnet die Einstellungen");

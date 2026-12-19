@@ -15,22 +15,33 @@ struct DoorState {
 inline bool isOn(MenuHost& h, const char* var) { float v; return h.var(var, v) && v > 0.5f; }
 inline bool frontOpen(MenuHost& h) { return isOn(h, "doorTarget_0") || isOn(h, "doorTarget_1"); }
 
-// name: tuer1, tuer2, tueren_hinten oder tueren_alle, wahlweise mit _auf / _zu. false: kein Tuerbefehl
+// name: tuer1, tuer2, tuer3 oder tueren_alle, wahlweise mit _auf / _zu. false: kein Tuerbefehl
 inline bool doorAction(MenuHost& h, DoorState& s, const std::string& name, float kmh) {
     std::string n = name;
     int want = -1;
     auto cut = [&](const char* end, int w) { size_t l = strlen(end); if (n.size() > l && !n.compare(n.size() - l, l, end)) { n.resize(n.size() - l); want = w; } };
     cut("_auf", 1); cut("_zu", 0);
-    bool f = n == "tuer1", r1 = n == "tuer2", r2 = n == "tueren_hinten", all = n == "tueren_alle";
+    bool f = n == "tuer1", r1 = n == "tuer2", r2 = n == "tuer3", all = n == "tueren_alle";
     if (!f && !r1 && !r2 && !all) return false;
+
+    float v;
+    bool has2 = h.var("doorTarget_23", v), has3 = h.var("doorTarget_45", v);
+    if (!h.var("doorTarget_0", v)) {                    // Bus mit eigenen Skripten: einfach die OMSI-Tuertasten druecken
+        if (kmh > 3) return true;
+        if (f || all) h.trigger("bus_doorfront0");
+        if (r1 || all) h.trigger("bus_doorfront1");
+        if (r2) h.trigger("bus_dooraft");
+        return true;
+    }
+    if ((r1 && !has2) || (r2 && !has3)) return true;    // diese Tuer hat der Bus nicht
 
     bool fOpen = s.front >= 0 ? s.front == 1 : frontOpen(h);
     bool rOpen = s.rear[0] || isOn(h, "doorTarget_23"), aOpen = s.rear[1] || isOn(h, "doorTarget_45");
-    if (want < 0) want = !(f ? fOpen : r1 ? rOpen : r2 ? rOpen || aOpen : fOpen || rOpen || aOpen);
+    if (want < 0) want = !(f ? fOpen : r1 ? rOpen : r2 ? aOpen : fOpen || rOpen || aOpen);
     if (want && kmh > 3) return true;                   // waehrend der Fahrt bleibt alles zu
     if (f || all) s.front = want;
-    if (!f) s.rear[0] = want == 1;
-    if (r2 || all) s.rear[1] = want == 1;
+    if (r1 || all) s.rear[0] = want == 1 && has2;
+    if (r2 || all) s.rear[1] = want == 1 && has3;
     s.left = 6; s.wait = 0;
     s.brakeSeen = false;
     // Sind danach alle Tueren zu, auch die Bremse loesen (nur eine selbst angezogene, bei "alle zu" immer)

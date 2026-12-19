@@ -75,7 +75,7 @@ static const char* const DEFAULT_ACTIONS[2][B_COUNT] = {
 // Feste Belegung fuer "Optimale Xbox-Belegung"; A, B, Ansicht und Menue sind noch frei
 static const char* const OPTIMAL_ACTIONS[B_COUNT] = {
     "", "", "bus_dooraft", "parking_brake_toggle", "blinker_links", "blinker_rechts", "", "", "horn", "kamera_innen_aussen",
-    "tuer1", "tueren_hinten", "tueren_alle", "tuer2"};
+    "tuer1", "tuer3", "tueren_alle", "tuer2"};
 
 struct Config {
     SteerConfig steer;
@@ -336,7 +336,7 @@ static void drive(u8* player, float dt) {
     u8* v = field<u8*>(player, V_PARENT);
     if (!v) v = player;
     if (v != g_lastVehicle) {
-        g_lastVehicle = v; g_steer = SteerState(); g_gasHeld = g_brakeHeld = false; g_doors = DoorState();
+        g_lastVehicle = v; g_steer = SteerState(); g_gasHeld = g_brakeHeld = false; g_doors = DoorState(); g_blinkerGuess = 0;
         logf("Spielerfahrzeug erkannt");
     }
     if (field<u8>(v, V_AI)) return;             // KI faehrt
@@ -674,7 +674,7 @@ void __stdcall PluginStart(void*) {
     }
     QueryPerformanceFrequency(&g_freq); QueryPerformanceCounter(&g_last);
     g_active = versionOk();
-    logf("OmsiBetterControl 1.3 gestartet, %d Ereignisse, XInput %s", (int)g_triggers.size(), g_xinput ? "ok" : "FEHLT");
+    logf("OmsiBetterControl 1.3.1 gestartet, %d Ereignisse, XInput %s", (int)g_triggers.size(), g_xinput ? "ok" : "FEHLT");
     logf(g_active ? "OMSI-Version passt (2.3.004)" : "Diese OMSI-Version wird nicht unterstuetzt (noetig: 2.3.004) - Plugin bleibt inaktiv");
     if (g_active) installOverlay();
 }

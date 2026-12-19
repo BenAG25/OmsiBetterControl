@@ -19,7 +19,7 @@ Im Spiel ist nichts einzustellen. Solange der Controller verbunden ist, schaltet
 | LB / RB | Blinker links / rechts, nochmal drücken = aus |
 | Steuerkreuz hoch | 1. Tür auf / zu |
 | Steuerkreuz rechts | 2. Tür auf / zu |
-| Steuerkreuz runter | alle hinteren Türen auf / zu |
+| Steuerkreuz runter | 3. Tür auf / zu |
 | Steuerkreuz links | alle Türen auf / zu |
 | **X halten** | Schnellmenü Fahrer, kurz antippen: Haltestellenbremse |
 | **Y halten** | Schnellmenü Fahrgäste, kurz antippen: Feststellbremse |
