@@ -132,6 +132,13 @@ static void selectRow(HWND list, int row) {
 }
 static const DWORD LIST = WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS;
 
+static bool realKey(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
+static bool (*g_keyDown)(int) = realKey;
+// Mit Esc oder Enter geschlossen: erst zu, wenn die Taste losgelassen ist. Sonst sieht OMSI sie noch und oeffnet sein eigenes Menue.
+static HWND g_closing = nullptr;
+static bool closeKeyHeld() { return g_keyDown(VK_ESCAPE) || g_keyDown(VK_RETURN) || g_keyDown(VK_SPACE); }
+static void closeSoon(HWND d) { if (closeKeyHeld()) g_closing = d; else DestroyWindow(d); }
+
 // ---------------------------------------------------------------- Fenster 1: Fahrplan auswaehlen
 static void fillRuns(HWND d) {
     filter();
@@ -177,7 +184,7 @@ static void initSelect(HWND d) {
     add(d, L"BUTTON", L"IBIS automatisch einstellen", WS_TABSTOP | BS_AUTOCHECKBOX, C_IBIS, 7, 243, 170, 10);
     add(d, L"BUTTON", L"Fahrplan \u00FCbernehmen", WS_TABSTOP | BS_DEFPUSHBUTTON, IDOK, 360, 239, 84, 14);
     add(d, L"BUTTON", L"Abbrechen", WS_TABSTOP, IDCANCEL, 449, 239, 54, 14);
-    add(d, L"STATIC", L"Controller: Steuerkreuz = ausw\u00E4hlen, LB/RB = n\u00E4chstes Feld, A = \u00FCbernehmen oder ankreuzen, B = schlie\u00DFen", SS_NOPREFIX, C_HELP, 7, 259, 496, 9);
+    add(d, L"STATIC", L"Controller: Steuerkreuz = ausw\u00E4hlen, LB/RB = n\u00E4chstes Feld, A = \u00FCbernehmen oder ankreuzen, B = schlie\u00DFen\nTastatur: Pfeiltasten = ausw\u00E4hlen, Tab = n\u00E4chstes Feld, Leertaste = ankreuzen, Enter = \u00FCbernehmen, Esc = schlie\u00DFen", SS_NOPREFIX, C_HELP, 7, 259, 496, 18);
 
     auto item = [](HWND c, const std::wstring& s) { SendMessageW(c, CB_ADDSTRING, 0, (LPARAM)s.c_str()); };
     wchar_t b[100];
@@ -212,7 +219,7 @@ static void accept(HWND d) {
     g_wish.start = true;
     g_wish.line = r.line; g_wish.tour = r.tour; g_wish.entry = r.entry;
     g_wish.time = g_optTime; g_wish.place = g_optPlace; g_wish.ibis = g_optIbis;
-    DestroyWindow(d);
+    closeSoon(d);
 }
 static INT_PTR CALLBACK selectProc(HWND d, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
@@ -231,7 +238,7 @@ static INT_PTR CALLBACK selectProc(HWND d, UINT m, WPARAM w, LPARAM l) {
             if (id == C_PLACE) g_optPlace = IsDlgButtonChecked(d, id) != 0;
             if (id == C_IBIS) g_optIbis = IsDlgButtonChecked(d, id) != 0;
             if (id == IDOK) accept(d);
-            if (id == IDCANCEL) DestroyWindow(d);
+            if (id == IDCANCEL) closeSoon(d);
             return TRUE;
         }
         case WM_NOTIFY: {
@@ -247,6 +254,7 @@ static INT_PTR CALLBACK selectProc(HWND d, UINT m, WPARAM w, LPARAM l) {
                 wcsncpy_s(it.pszText, it.cchTextMax, s.c_str(), _TRUNCATE);
                 return TRUE;
             }
+            if (n->code == LVN_ODFINDITEMW || n->code == LVN_ODFINDITEMA) { SetWindowLongPtrW(d, DWLP_MSGRESULT, -1); return TRUE; }     // Buchstaben springen nicht zur ersten Fahrt
             if (n->code == LVN_ITEMCHANGED) g_fillStops = true;
             if (n->code == NM_DBLCLK) accept(d);
             return TRUE;
@@ -269,7 +277,7 @@ static void initTrip(HWND d) {
     add(d, L"BUTTON", L"Fahrplan entfernen", WS_TABSTOP, C_REMOVE, 7, 219, 70, 14);
     add(d, L"BUTTON", L"Anderer Fahrplan...", WS_TABSTOP, C_OTHER, 81, 219, 72, 14);
     add(d, L"BUTTON", L"Schlie\u00DFen", WS_TABSTOP, IDCANCEL, 159, 219, 54, 14);
-    add(d, L"STATIC", L"Controller: LB/RB = Knopf w\u00E4hlen, A = dr\u00FCcken, B = schlie\u00DFen\nMen\u00FC = weiterfahren, das Fenster bleibt offen", SS_NOPREFIX, C_HELP, 7, 237, 206, 18);
+    add(d, L"STATIC", L"Controller: LB/RB = Knopf w\u00E4hlen, A = dr\u00FCcken, B = schlie\u00DFen\nMen\u00FC = weiterfahren, das Fenster bleibt offen\nTastatur: Tab, Enter, Esc, I = weiterfahren", SS_NOPREFIX, C_HELP, 7, 237, 206, 27);
     LOGFONTW f = {};
     GetObjectW((HFONT)SendMessageW(d, WM_GETFONT, 0, 0), sizeof f, &f);
     f.lfHeight = f.lfHeight * 5 / 4;
@@ -360,7 +368,7 @@ static INT_PTR CALLBACK tripProc(HWND d, UINT m, WPARAM w, LPARAM l) {
         case WM_COMMAND:
             if (LOWORD(w) == C_REMOVE) g_wish.remove = true;
             if (LOWORD(w) == C_OTHER) g_wantSelect = true;
-            if (LOWORD(w) == IDCANCEL) DestroyWindow(d);
+            if (LOWORD(w) == IDCANCEL) closeSoon(d);
             return TRUE;
         case WM_CTLCOLORSTATIC:
             if ((HWND)l != GetDlgItem(d, C_DELAY)) return FALSE;
@@ -409,12 +417,52 @@ static HWND open(const wchar_t* title, int du, int dv, DLGPROC proc, bool right)
     SetActiveWindow(h);
     return h;
 }
-static void openSelect() { if (g_select) SetActiveWindow(g_select); else open(L"Fahrplan ausw\u00E4hlen", 510, 273, selectProc, false); }
-static void openTrip() { if (g_trip) SetActiveWindow(g_trip); else open(L"Aktuelle Fahrt", 220, 261, tripProc, true); }
+static void openSelect() { if (g_select) SetActiveWindow(g_select); else open(L"Fahrplan ausw\u00E4hlen", 510, 282, selectProc, false); }
+static void openTrip() { if (g_trip) SetActiveWindow(g_trip); else open(L"Aktuelle Fahrt", 220, 270, tripProc, true); }
 static void closeAll() { if (g_select) DestroyWindow(g_select); if (g_trip) DestroyWindow(g_trip); }
 static void shutdown() {
     closeAll();
     if (g_keyHook) { UnhookWindowsHookEx(g_keyHook); g_keyHook = nullptr; }
+}
+
+// Tastatur: Fenster oeffnen. Gleiche Taste nochmal: Auswahl zu; aktuelle Fahrt erst zurueck ins Spiel (Fenster bleibt), dann zu
+struct Hotkey { int vk = 0; bool ctrl = false, shift = false, alt = false; };
+static Hotkey parseKey(std::string s) {            // "U", "F10", "Strg+F"
+    Hotkey k;
+    for (char& c : s) c = (char)toupper((unsigned char)c);
+    for (size_t p; (p = s.find('+')) != std::string::npos && p + 1 < s.size(); s.erase(0, p + 1)) {
+        std::string m = s.substr(0, p);
+        if (m == "STRG" || m == "CTRL") k.ctrl = true;
+        else if (m == "ALT") k.alt = true;
+        else if (m == "SHIFT" || m == "UMSCHALT") k.shift = true;
+        else return Hotkey();
+    }
+    if (s.size() == 1 && ((s[0] >= 'A' && s[0] <= 'Z') || (s[0] >= '0' && s[0] <= '9'))) k.vk = s[0];
+    else if (s.size() > 1 && s[0] == 'F' && atoi(s.c_str() + 1) >= 1 && atoi(s.c_str() + 1) <= 12) k.vk = VK_F1 + atoi(s.c_str() + 1) - 1;
+    return k;
+}
+static Hotkey g_keySelect, g_keyTrip;
+static void keyboard(bool inBus) {
+    if (g_closing && !closeKeyHeld()) { HWND d = g_closing; g_closing = nullptr; if (d == g_select || d == g_trip) DestroyWindow(d); }
+    static bool was[2] = {};
+    DWORD pid = 0;
+    HWND front = GetForegroundWindow();
+    if (front) GetWindowThreadProcessId(front, &pid);
+    bool ours = pid == GetCurrentProcessId() || g_keyDown != realKey;
+    for (int i = 0; i < 2; i++) {
+        const Hotkey& k = i ? g_keyTrip : g_keySelect;
+        bool down = k.vk && ours && g_keyDown(k.vk) && g_keyDown(VK_CONTROL) == k.ctrl && g_keyDown(VK_SHIFT) == k.shift && g_keyDown(VK_MENU) == k.alt;
+        bool hit = down && !was[i];
+        was[i] = down;
+        if (!hit || !inBus) continue;
+        wchar_t cls[64] = L"";
+        if (HWND f = GetFocus()) GetClassNameW(f, cls, 64);
+        if (wcsstr(cls, L"Edit") || wcsstr(cls, L"Memo")) continue;     // in OMSI wird gerade Text eingegeben
+        if (i == 0) { if (g_select) DestroyWindow(g_select); else g_wantSelect = true; }
+        else if (!g_trip) g_wantTrip = true;
+        else if (active() == g_trip) { if (HWND o = GetWindow(g_trip, GW_OWNER)) SetForegroundWindow(o); }
+        else DestroyWindow(g_trip);
+    }
 }
 
 static void sendKey(HWND h, int vk) { SendMessageW(h, WM_KEYDOWN, vk, 1); SendMessageW(h, WM_KEYUP, vk, 1 | 3u << 30); }
@@ -487,7 +535,7 @@ static void step(u8* v, MenuHost& host, float dt) {
         g_placeTry = 0;
         hint(L"Fahrplan entfernt");
     }
-    if (g_wish.start) {
+    if (!g_closing && g_wish.start) {
         g_job = g_wish;
         g_wish = Wish();
         g_jobFrame = 0;

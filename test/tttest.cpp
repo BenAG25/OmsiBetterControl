@@ -161,6 +161,19 @@ static void blockedTests() {       // KI-Bus steht auf der ersten Haltestelle: e
     frames(8); CHECK(g_placed == n + 1 && g_py > p.height + 30, "belegt: Bus wartet darueber (%.1f)", g_py); g_items[3] = old; frames(10);
     CHECK(g_placed == n + 2 && std::fabs(g_py - p.height) < 0.1f && std::fabs(g_px - p.x) < 0.1f, "dann genau an die Haltestelle"); frames(20); CHECK(g_placed == n + 2, "und nur einmal");
 }
+static int g_fakeKeys[3]; static bool fakeKey(int vk) { for (int k : g_fakeKeys) if (k == vk) return true; return false; }
+static void key(int a, int b = 0) { g_fakeKeys[0] = a; g_fakeKeys[1] = b; frames(3); g_fakeKeys[0] = g_fakeKeys[1] = 0; frames(2); }
+static void keyTests() {
+    ui::closeAll(); ui::g_keyDown = fakeKey; g_pad.connected = false; ui::g_keySelect = ui::parseKey("U"); ui::g_keyTrip = ui::parseKey("I");
+    key('U'); CHECK(ui::g_select, "U oeffnet die Fahrplanauswahl ohne Controller"); key('U'); CHECK(!ui::g_select, "U schliesst sie wieder");
+    key('U', VK_CONTROL); CHECK(!ui::g_select, "Strg+U ist etwas anderes"); key('I'); CHECK(ui::g_trip, "I oeffnet die aktuelle Fahrt"); key('I'); key('I'); CHECK(!ui::g_trip || ui::active() == ui::g_trip, "I schliesst sie wieder");
+    key('U'); frames(2); tt::remove(veh); HWND d = ui::g_select; HWND l = GetDlgItem(d, ui::C_RUNS); ui::selectRow(l, 1); SendMessageW(l, WM_CHAR, 'P', 1); CHECK(ui::selected(l) == 1, "Buchstabe verstellt die Auswahl nicht");
+    g_fakeKeys[0] = VK_ESCAPE; SendMessageW(d, WM_COMMAND, IDCANCEL, 0); frames(5); CHECK(ui::g_select, "Esc gehalten: Fenster wartet"); g_fakeKeys[0] = 0; frames(2); CHECK(!ui::g_select, "Esc losgelassen: Fenster zu");
+    key('U'); frames(2); g_fakeKeys[0] = VK_RETURN; SendMessageW(ui::g_select, WM_COMMAND, IDOK, 0); frames(30); CHECK(ui::g_select && !tt::planned(veh), "Enter gehalten: noch nichts"); g_fakeKeys[0] = 0; frames(30); CHECK(!ui::g_select && tt::planned(veh), "Enter losgelassen: Fahrplan gesetzt");
+    ui::closeAll(); g_paused = true; key('U'); g_paused = false; frames(3); CHECK(!ui::g_select, "in der Pause passiert nichts");
+    ui::Hotkey k = ui::parseKey("Strg+F10"); CHECK(k.ctrl && !k.alt && k.vk == VK_F10, "Strg+F10"); CHECK(!ui::parseKey("").vk && !ui::parseKey("Quatsch").vk && !ui::parseKey("F13").vk && !ui::parseKey("X+U").vk, "leer oder falsch: keine Taste");
+    ui::g_keyDown = ui::realKey; g_pad.connected = true;
+}
 static void trafficTests() {
     u8* o = g_ai[1]; field<int>(o, V_TILE) = 3; field<float>(o, 4) = 100; field<float>(o, 12) = 60;
     CHECK(tt::occupied(veh, 3, 100, 50, 0) && !tt::occupied(veh, 3, 103, 50, 0) && !tt::occupied(veh, 3, 100, 30, 0) && !tt::occupied(veh, 2, 100, 50, 0), "Haltestelle besetzt: nur Bus in der eigenen Spur zaehlt");
@@ -218,7 +231,7 @@ int main(int argc, char** argv) {
     field<const char*>(map_, 0x154) = astr((g_dir + "t_global.cfg").c_str());
     for (int& l : g_latched) l = -1; InitializeCriticalSection(&g_viewLock); loadConfig(); g_cfg.optimal = g_cfg.buttons = true; loadTriggers(); g_pad.connected = true; g_active = true;
     world(); frames(3);
-    dataTests(); traffic(); selectTests(); runTests(); blockedTests(); trafficTests(); mapTests(); laneTests(); ibisTests(); ui::shutdown(); CHECK(g_active, "kein Absturz waehrend der Tests");
+    dataTests(); traffic(); selectTests(); runTests(); blockedTests(); keyTests(); trafficTests(); mapTests(); laneTests(); ibisTests(); ui::shutdown(); CHECK(g_active, "kein Absturz waehrend der Tests");
     remove((g_dir + "t_global.cfg").c_str()); remove((g_dir + "t_b.map").c_str());
     printf("\n%s (%d Fehler)\n", fails ? "FEHLGESCHLAGEN" : "ALLE FAHRPLAN-TESTS BESTANDEN", fails); return fails != 0;
 }

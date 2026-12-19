@@ -85,6 +85,7 @@ struct Config {
     float camYaw = 120, camPitch = 75, camDz = 0.15f, camExp = 2.0f;
     bool camInvertY = false, steering = true, pedals = true, camera = true, buttons = true, menu = true, disableOmsiCtrl = true, optimal = true, hideCursor = true;
     std::string action[2][B_COUNT];
+    std::string keySelect = "U", keyTrip = "I";
 };
 
 struct Pad { bool connected = false; float lx = 0, rx = 0, ry = 0, lt = 0, rt = 0; WORD buttons = 0; };
@@ -203,6 +204,8 @@ static void loadConfig() {
     for (int l = 0; l < 2; l++)
         for (int b = 0; b < B_COUNT; b++)
             c.action[l][b] = iniStr(l ? "TastenMitAnsicht" : "Tasten", BUTTON_NAMES[b], DEFAULT_ACTIONS[l][b]);
+    c.keySelect = iniStr("Tastatur", "Fahrplanauswahl", "U");
+    c.keyTrip = iniStr("Tastatur", "AktuelleFahrt", "I");
     g_cfg = c;
 }
 
@@ -662,6 +665,9 @@ static void step(float dt) {
     g_varValue = g_varNew;                       // Werte des letzten Bildes uebernehmen
     std::fill(g_varNew.begin(), g_varNew.end(), NAN);
     buttons(v != nullptr && !g_paused, dt);
+    ui::g_keySelect = ui::parseKey(g_cfg.keySelect);
+    ui::g_keyTrip = ui::parseKey(g_cfg.keyTrip);
+    ui::keyboard(v && !g_paused);
     if (!g_paused || !v) ui::step(v, g_host, dt);
     if (!v) g_lastVehicle = nullptr;
     if (g_pad.connected) {
@@ -715,7 +721,7 @@ void __stdcall PluginStart(void*) {
     }
     QueryPerformanceFrequency(&g_freq); QueryPerformanceCounter(&g_last);
     g_active = versionOk();
-    logf("OmsiBetterControl 2.0 gestartet, %d Ereignisse, XInput %s", (int)g_triggers.size(), g_xinput ? "ok" : "FEHLT");
+    logf("OmsiBetterControl 2.0.1 gestartet, %d Ereignisse, XInput %s", (int)g_triggers.size(), g_xinput ? "ok" : "FEHLT");
     logf(g_active ? "OMSI-Version passt (2.3.004)" : "Diese OMSI-Version wird nicht unterstuetzt (noetig: 2.3.004) - Plugin bleibt inaktiv");
     if (g_active) installOverlay();
 }

@@ -46,13 +46,15 @@ Auf Wunsch stellt die Mod dabei die Uhr auf kurz vor Abfahrt, setzt den Bus an d
 **Menü antippen** öffnet die aktuelle Fahrt: nächster Halt, Fortschritt, Verspätung oder Verfrühung, alle Haltestellen und „Fahrplan entfernen“.
 Das Fenster kann beim Fahren offen bleiben.
 
-| Im Fenster | Funktion |
-|---|---|
-| Steuerkreuz | auswählen |
-| LB / RB | voriges / nächstes Feld |
-| A | übernehmen, ankreuzen |
-| B | schließen |
-| Menü (aktuelle Fahrt) | zurück ins Spiel, Fenster bleibt offen |
+Auf der **Tastatur** (auch ohne Controller): **U** = Fahrplanauswahl, **I** = aktuelle Fahrt. Die Tasten änderst du in der INI unter `[Tastatur]`.
+
+| Im Fenster | Tastatur | Controller |
+|---|---|---|
+| auswählen | Pfeiltasten | Steuerkreuz |
+| voriges / nächstes Feld | Shift+Tab / Tab | LB / RB |
+| übernehmen / ankreuzen | Enter / Leertaste | A |
+| schließen | Esc | B |
+| zurück ins Spiel, Fenster „Aktuelle Fahrt“ bleibt offen | I | Menü |
 
 Gut zu wissen:
 - Das Datum lässt OMSI im laufenden Spiel nicht ändern. Fahrten eines anderen Wochentags kannst du trotzdem fahren.
