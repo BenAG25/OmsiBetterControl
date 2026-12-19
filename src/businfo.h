@@ -11,6 +11,7 @@ struct BusInfo {
     bool third = true;          // das Modell hat wirklich eine dritte Tuer (der kurze MAN hat sie nur im Skript)
     bool keyStart = false;      // Zuendschluessel: die Starttaste schaltet auch Zuendung und Motor aus
     std::set<std::string> triggers;     // alle Ereignisse, die der Bus kennt (leer = unbekannt)
+    int driverCode = -1;        // Anmeldecode des Fahrscheindruckers (AFR 200)
     bool has(const std::string& t) const { return triggers.empty() || triggers.count(t) > 0; }
 };
 
@@ -48,7 +49,8 @@ inline BusInfo readBus(const std::string& bus, bool coupled = false) {
     if (coupled) return r;
     for (auto& f : consts) {
         auto c = readLines(f);
-        for (size_t i = 0; i + 1 < c.size(); i++) if (c[i] == "door_ManBackDoorFrontDoorCombined") r.combined = atof(c[i + 1].c_str()) > 0.5;
+        for (size_t i = 0; i + 1 < c.size(); i++) if (c[i] == "door_ManBackDoorFrontDoorCombined") { r.combined = atof(c[i + 1].c_str()) > 0.5; }
+            else if (c[i] == "afr_code") r.driverCode = atoi(c[i + 1].c_str());
     }
     for (auto& f : scripts) for (auto& s : readLines(f)) if (!s.compare(0, 9, "{trigger:")) r.triggers.insert(s.substr(9, s.find('}') - 9));
     r.keyStart = r.triggers.count("kw_m_enginestart") && !r.triggers.count("kw_m_engineshutdown");

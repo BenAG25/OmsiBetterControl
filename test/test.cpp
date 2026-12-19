@@ -149,7 +149,7 @@ static void newLayoutTests() {
     g_pad.buttons = BUTTON_MASK[B_RB]; busFrame(); CHECK(busPrev["blinker_right_set"], "RB bei linkem Blinker: rechts"); letGo(); bus["lights_sw_blinker"] = 0;
     int mode = 0; mem<int*>(G_VIEW_MODE) = &mode; tap(B_R3); CHECK(std::string(g_cmdName) == "view_set_outside", "R3: von innen nach aussen"); mode = 2; tap(B_R3); CHECK(std::string(g_cmdName) == "view_set_driver", "R3: von aussen nach innen");
     g_pad.buttons = BUTTON_MASK[B_L3]; busFrame(); CHECK(busPrev["horn"], "L3: Hupe"); letGo();
-    g_cmdCount = 0; for (Button b : {B_A, B_BACK, B_START}) { g_pad.buttons = BUTTON_MASK[b]; wait(0.1f); bool any = false; for (auto& p : busPrev) any |= p.second; CHECK(!any && !g_cmdCount, "%s ist frei", BUTTON_NAMES[b]); letGo(); }
+    g_cmdCount = 0; for (Button b : {B_A}) { g_pad.buttons = BUTTON_MASK[b]; wait(0.1f); bool any = false; for (auto& p : busPrev) any |= p.second; CHECK(!any && !g_cmdCount, "%s ist frei", BUTTON_NAMES[b]); letGo(); }
     hold(B_Y); tap(B_UP); CHECK(bus["antrieb_getr_gangvorwahl"] == 1 || bus["antrieb_getr_gangvorwahl"] == 4, "Steuerkreuz im Schnellmenue schaltet den Gang"); CHECK(front(0), "und keine Tuer"); letGo();
     // --- Blinker: LB, LB, LB = an, aus, an
     for (int k = 0; k < 3; k++) { g_pad.buttons = BUTTON_MASK[B_LB]; busFrame(); bool on = k != 1; CHECK(busPrev["blinker_left_set"] == on && busPrev["blinker_off"] == !on, "LB zum %d. Mal: %s", k + 1, on ? "an" : "aus"); letGo(); bus["lights_sw_blinker"] = on; wait(0.1f); }
@@ -250,7 +250,7 @@ int main() {
     for (int& l : g_latched) l = -1;
     InitializeCriticalSection(&g_viewLock);
     loadConfig(); loadTriggers(); g_active = true;
-    CHECK(g_triggers.size() == 45, ".opl gelesen: %d Ereignisse", (int)g_triggers.size());
+    CHECK(g_triggers.size() == 61, ".opl gelesen: %d Ereignisse", (int)g_triggers.size());
     for (auto& l : g_cfg.action) for (auto& a : l) {
         bool known = a.empty() || a == "blinker_links" || a == "blinker_rechts" || triggerIndex(a) >= 0;
         for (auto& c : COMMANDS) known |= a == c.name;

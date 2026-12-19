@@ -1,0 +1,63 @@
+﻿OmsiBetterControl
+Copyright (c) 2026 BenAG25. Alle Rechte vorbehalten. / All rights reserved.
+https://github.com/BenAG25/OmsiBetterControl
+
+
+DEUTSCH
+=======
+"Mod" meint alle Dateien von OmsiBetterControl, also Programm, Quellcode, Texte und Bilder.
+
+Erlaubt ist:
+1. Die Mod kostenlos herunterladen, installieren und privat benutzen.
+2. Die Einstellungen in der Datei OmsiBetterControl.ini für sich selbst ändern.
+3. Auf die offizielle Download-Seite verlinken (OMSI-WebDisk oder GitHub).
+4. Videos, Streams und Bilder mit der Mod veröffentlichen, auch mit Werbeeinnahmen,
+   wenn die Mod genannt wird (siehe unten).
+
+Ohne schriftliche Erlaubnis von BenAG25 ist nicht erlaubt:
+1. Die Mod oder Teile davon zu verändern oder veränderte Versionen zu veröffentlichen.
+2. Die Mod oder Teile davon weiterzugeben, woanders hochzuladen oder in andere Pakete aufzunehmen.
+3. Die Mod zu verkaufen.
+4. Den Quellcode ganz oder teilweise in eigenen Projekten zu verwenden.
+5. Die Mod als eigene Arbeit auszugeben.
+
+Nennung in Videos und Streams:
+Ist die Mod zu sehen oder wird sie benutzt, muss in der Beschreibung gut sichtbar stehen:
+"Controller-Mod: OmsiBetterControl von BenAG25", möglichst mit Link zur Download-Seite.
+
+Rechte, die das Gesetz oder die Nutzungsbedingungen der Download-Seiten zwingend einräumen,
+bleiben unberührt. Das Hosting auf der OMSI-WebDisk und auf GitHub durch BenAG25 ist erlaubt.
+
+Die Mod wird kostenlos und ohne Garantie bereitgestellt. Die Benutzung erfolgt auf eigene Gefahr.
+Eine Haftung ist ausgeschlossen, soweit das Gesetz es zulässt.
+OMSI 2 gehört den jeweiligen Rechteinhabern. Dies ist eine inoffizielle Mod.
+
+
+ENGLISH (translation, the German text applies)
+==============================================
+"Mod" means all files of OmsiBetterControl: program, source code, texts and images.
+
+You may:
+1. Download, install and privately use the mod free of charge.
+2. Change the settings in OmsiBetterControl.ini for yourself.
+3. Link to the official download page (OMSI WebDisk or GitHub).
+4. Publish videos, streams and images showing the mod, monetised or not,
+   if the mod is credited (see below).
+
+Without written permission from BenAG25 you may not:
+1. Modify the mod or parts of it, or publish modified versions.
+2. Redistribute the mod or parts of it, upload it elsewhere or include it in other packages.
+3. Sell the mod.
+4. Use the source code, in whole or in part, in your own projects.
+5. Present the mod as your own work.
+
+Credit in videos and streams:
+If the mod is shown or used, the description must clearly state:
+"Controller mod: OmsiBetterControl by BenAG25", preferably with a link to the download page.
+
+Rights that the law or the terms of the download sites grant mandatorily remain unaffected.
+Hosting on the OMSI WebDisk and on GitHub by BenAG25 is permitted.
+
+The mod is provided free of charge and without warranty. Use it at your own risk.
+Liability is excluded as far as the law permits.
+OMSI 2 belongs to its respective owners. This is an unofficial mod.

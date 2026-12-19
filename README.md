@@ -25,7 +25,9 @@ Im Spiel ist nichts einzustellen. Solange der Controller verbunden ist, schaltet
 | **Y halten** | Schnellmenü Fahrer, kurz antippen: Feststellbremse |
 | **Ansicht + Menü zusammen** | Einstellungen |
 | B | Feststellbremse an / aus |
-| A, Ansicht, Menü | frei |
+| **Ansicht antippen** | Fahrplanauswahl |
+| **Menü antippen** | Aktuelle Fahrt |
+| A | frei |
 
 Die Türen laufen automatisch: Die Mod zieht zum Öffnen die Haltestellenbremse an und löst sie, wenn alle Türen zu sind.
 Drückst du beim Ausrollen (unter 15 km/h), öffnet die Tür, sobald der Bus steht. Hintere Türen schließen bei manchen Bussen
@@ -33,6 +35,30 @@ mit etwa 3 Sekunden Verzögerung, wie im Bus vorgesehen. Hat der Bus keinen Stro
 Wie die Türen geschaltet werden, liest die Mod aus den Dateien des Busses. Geprüft mit dem MAN NL/NG und dem Setra aus dem Add-on Thüringer Wald.
 
 Solange du den Controller benutzt, ist der Mauszeiger ausgeblendet. Sobald du die Maus bewegst, ist er wieder da.
+
+## Fahrplan
+
+**Ansicht antippen** öffnet die Fahrplanauswahl: alle Fahrten der Karte mit Uhrzeit, Linie und Ziel, filterbar nach Tag, Linie und Uhrzeit.
+Auf Wunsch stellt die Mod dabei die Uhr auf kurz vor Abfahrt, setzt den Bus an die erste Haltestelle und stellt das IBIS ein.
+
+![Fahrplanauswahl](docs/fahrplan.png)
+
+**Menü antippen** öffnet die aktuelle Fahrt: nächster Halt, Fortschritt, Verspätung oder Verfrühung, alle Haltestellen und „Fahrplan entfernen“.
+Das Fenster kann beim Fahren offen bleiben.
+
+| Im Fenster | Funktion |
+|---|---|
+| Steuerkreuz | auswählen |
+| LB / RB | voriges / nächstes Feld |
+| A | übernehmen, ankreuzen |
+| B | schließen |
+| Menü (aktuelle Fahrt) | zurück ins Spiel, Fenster bleibt offen |
+
+Gut zu wissen:
+- Das Datum lässt OMSI im laufenden Spiel nicht ändern. Fahrten eines anderen Wochentags kannst du trotzdem fahren.
+- Nach dem Wechsel von Uhrzeit oder Ort lädt OMSI die Umgebung neu. Das Spiel steht dabei je nach Karte bis zu etwa einer Minute.
+- Beim Umsetzen zieht die Mod die Feststellbremse an. Steht an der Haltestelle schon ein Bus, kommst du dahinter.
+- Das IBIS wird eingestellt, sobald der Bus Strom hat. Geprüft mit dem MAN NL/NG (IBIS) und dem Setra (AFR) aus dem Add-on Thüringer Wald. Fahrten, die in der Hof-Datei des Busses fehlen, musst du von Hand einstellen.
 
 ## Schnellmenü
 
@@ -75,3 +101,8 @@ Ist in OMSI die Maussteuerung aktiv, lenkt die Maus statt des Controllers.
 `build.bat` (Visual Studio mit C++) baut die DLL nach `mod\plugins` und führt die Tests aus.
 Die Spieladressen stammen aus der Analyse der `Omsi.exe` und der Dokumentation von
 [OmsiHook](https://github.com/space928/Omsi-Extensions).
+
+## Lizenz
+
+© 2026 BenAG25, alle Rechte vorbehalten. Private Nutzung ist kostenlos erlaubt, Verändern und Weitergeben nicht.
+In Videos und Streams muss die Mod genannt werden. Details: [LICENSE.txt](LICENSE.txt)

@@ -13,6 +13,7 @@
 #include "doors.h"
 #include "engine.h"
 #include "overlay.h"
+#include "mapfiles.h"
 
 typedef unsigned char u8;
 
@@ -73,9 +74,9 @@ static const char* const DEFAULT_ACTIONS[2][B_COUNT] = {
      "kw_fernlicht_toggle", "kw_standlicht_toggle", "", "", "", "",
      "kw_wipermode_up", "cp_wischer_intervall_toggle", "view_interiorcam_minus", "view_interiorcam_plus"}};
 
-// Feste Belegung fuer "Optimale Xbox-Belegung"; A, Ansicht und Menue sind noch frei
+// Feste Belegung fuer "Optimale Xbox-Belegung"; A ist noch frei
 static const char* const OPTIMAL_ACTIONS[B_COUNT] = {
-    "", "parking_brake_toggle", "bus_dooraft", "parking_brake_toggle", "blinker_links", "blinker_rechts", "", "", "horn", "kamera_innen_aussen",
+    "", "parking_brake_toggle", "bus_dooraft", "parking_brake_toggle", "blinker_links", "blinker_rechts", "fahrplan_auswahl", "fahrt_uebersicht", "horn", "kamera_innen_aussen",
     "tuer1", "tuer3", "tueren_alle", "tuer2"};
 
 struct Config {
@@ -123,7 +124,7 @@ static std::vector<std::string> g_varNames;   // Reihenfolge wie in der .opl
 static std::vector<float> g_varNew, g_varValue;   // NAN = der aktuelle Bus hat die Variable nicht
 static WORD g_prevButtons = 0;
 static int g_latched[B_COUNT];                // gehaltenes Ereignis pro Taste, -1 = keins
-static bool g_backUsed = false;
+static bool g_backUsed = false, g_startUsed = false;
 static MenuState g_menu;
 static int g_menuButton = -1;                 // X oder Y, solange gehalten
 static float g_menuTime = 0;
@@ -433,7 +434,12 @@ struct Host : MenuHost {
 };
 static Host g_host;
 
+#include "timetable.h"
+#include "ttwindow.h"
+
 static int press(const std::string& a) {        // Rueckgabe: zu haltendes Ereignis oder -1
+    if (a == "fahrplan_auswahl") { ui::g_wantSelect = true; return -1; }
+    if (a == "fahrt_uebersicht") { ui::g_wantTrip = true; return -1; }
     if (a.empty() || gameCommand(a) || doorAction(g_host, g_doors, a, speedKmh())) return -1;
     int side = a == "blinker_links" ? 1 : a == "blinker_rechts" ? 2 : 0;
     if (side) {                                 // gleiche Seite nochmal = Blinker aus
@@ -476,7 +482,7 @@ static bool settingsButtons(WORD now, WORD down) {
     else if (down & BUTTON_MASK[B_UP]) g_settingsRow = (g_settingsRow + SETTING_COUNT - 1) % SETTING_COUNT;
     else if (down & BUTTON_MASK[B_DOWN]) g_settingsRow = (g_settingsRow + 1) % SETTING_COUNT;
     else if (down & (BUTTON_MASK[B_A] | BUTTON_MASK[B_LEFT] | BUTTON_MASK[B_RIGHT])) toggleSetting(SETTINGS[g_settingsRow]);
-    g_backUsed = true;                          // Loslassen der Ansicht-Taste soll nichts ausloesen
+    g_backUsed = g_startUsed = true;            // Loslassen von Ansicht und Menue soll nichts ausloesen
     return true;
 }
 
@@ -487,9 +493,11 @@ static void buttons(bool inBus, float dt) {
     static WORD rawPrev = 0;                    // Einstellungen gehen auch bei abgeschalteten Tasten
     WORD raw = g_pad.buttons, rawDown = raw & ~rawPrev;
     rawPrev = raw;
+    const WORD back = BUTTON_MASK[B_BACK], start = BUTTON_MASK[B_START];
     if (settingsButtons(raw, rawDown)) down = 0;
-    const WORD back = BUTTON_MASK[B_BACK];
-    if ((down & back) && !g_settingsOpen) g_backUsed = false;
+    else if (ui::pad(raw, rawDown, dt)) { down = 0; g_backUsed = g_startUsed = true; for (int& l : g_latched) l = -1; }
+    if (down & back) g_backUsed = false;
+    if (down & start) g_startUsed = false;
 
     // X/Y gehalten: Schnellmenue. Kurz angetippt: normale Tastenfunktion beim Loslassen.
     if (g_menuButton >= 0) {
@@ -517,7 +525,7 @@ static void buttons(bool inBus, float dt) {
     }
 
     for (int b = 0; b < B_COUNT; b++) {
-        if (b == B_BACK) continue;
+        if (b == B_BACK || (b == B_START && g_cfg.optimal)) continue;
         bool forMenu = g_menuButton >= 0 && (b == g_menuButton || (BUTTON_MASK[b] & dpad));
         if ((down & BUTTON_MASK[b]) && !forMenu) {
             bool shift = (now & back) != 0;
@@ -528,6 +536,8 @@ static void buttons(bool inBus, float dt) {
     }
     // Ansicht-Taste: kurz gedrueckt = eigene Funktion, gehalten = zweite Ebene
     if ((up & back) && !g_backUsed && g_cfg.buttons && g_pad.connected) pulse(action(false, B_BACK));
+    // Menue wirkt beim Loslassen, weil Ansicht und Menue zusammen die Einstellungen oeffnen
+    if ((up & start) && !g_startUsed && g_cfg.optimal && g_pad.connected) { if (ui::g_trip) DestroyWindow(ui::g_trip); else pulse(action(false, B_START)); }
 
     for (u8& h : g_held) h = 0;
     for (int t : g_latched) if (t >= 0 && t < (int)g_held.size()) g_held[t] = 1;
@@ -537,6 +547,7 @@ static void buttons(bool inBus, float dt) {
     menuStep(g_host, g_menu, dx, dy, heldX, dt, view);
     if (inBus) { doorStep(g_host, g_doors, dt, speedKmh()); engineStep(g_host, g_engine, g_doors.bus, dt); }
     if (inBus && g_doors.hintTime > 0) view.hint = g_doors.hint;
+    else if (inBus && ui::g_hintTime > 0) view.hint = ui::g_hint;
     if (g_settingsOpen) {
         for (const Setting& s : SETTINGS) view.rows.push_back({s.name, s.info, g_cfg.*s.value});
         view.row = g_settingsRow;
@@ -639,12 +650,19 @@ static void cursorStep(float dt) {
 }
 
 // ---------------------------------------------------------------- Ablauf pro Bild
+#ifdef OBC_SELFTEST
+static void selfTest(float dt);
+#endif
 static void step(float dt) {
     u8* v = playerVehicle();
+#ifdef OBC_SELFTEST
+    if (v && !g_paused) selfTest(dt);
+#endif
     cursorStep(dt);
     g_varValue = g_varNew;                       // Werte des letzten Bildes uebernehmen
     std::fill(g_varNew.begin(), g_varNew.end(), NAN);
     buttons(v != nullptr && !g_paused, dt);
+    if (!g_paused || !v) ui::step(v, g_host, dt);
     if (!v) g_lastVehicle = nullptr;
     if (g_pad.connected) {
         if (v && !g_paused) drive(v, dt);
@@ -654,14 +672,19 @@ static void step(float dt) {
     }
 }
 
-static int onCrash(DWORD code) {
+static int onCrash(EXCEPTION_POINTERS* e) {
     g_active = false;
     showMouse(true);
-    logf("Unerwarteter Fehler 0x%08lX - Plugin schaltet sich ab", code);
+    logf("Unerwarteter Fehler 0x%08lX an %p (Plugin ab %p) - Plugin schaltet sich ab", e->ExceptionRecord->ExceptionCode, e->ExceptionRecord->ExceptionAddress, (void*)ui::self());
+#ifdef OBC_SELFTEST
+    DWORD* sp = (DWORD*)e->ContextRecord->Esp;
+    std::string st; char b[16]; for (int i = 0, n = 0; i < 400 && n < 24; i++) if (sp[i] > 0x401000 && sp[i] < 0x800000) { sprintf_s(b, " %lX", sp[i]); st += b; n++; }
+    logf("eax %lX ebx %lX ecx %lX edx %lX esi %lX edi %lX Stapel%s", e->ContextRecord->Eax, e->ContextRecord->Ebx, e->ContextRecord->Ecx, e->ContextRecord->Edx, e->ContextRecord->Esi, e->ContextRecord->Edi, st.c_str());
+#endif
     return EXCEPTION_EXECUTE_HANDLER;
 }
 static void safeStep(float dt) {
-    __try { step(dt); } __except (onCrash(GetExceptionCode())) {}
+    __try { step(dt); } __except (onCrash(GetExceptionInformation())) {}
 }
 
 static void frame() {
@@ -692,12 +715,13 @@ void __stdcall PluginStart(void*) {
     }
     QueryPerformanceFrequency(&g_freq); QueryPerformanceCounter(&g_last);
     g_active = versionOk();
-    logf("OmsiBetterControl 1.5 gestartet, %d Ereignisse, XInput %s", (int)g_triggers.size(), g_xinput ? "ok" : "FEHLT");
+    logf("OmsiBetterControl 2.0 gestartet, %d Ereignisse, XInput %s", (int)g_triggers.size(), g_xinput ? "ok" : "FEHLT");
     logf(g_active ? "OMSI-Version passt (2.3.004)" : "Diese OMSI-Version wird nicht unterstuetzt (noetig: 2.3.004) - Plugin bleibt inaktiv");
     if (g_active) installOverlay();
 }
 void __stdcall PluginFinalize() {
     g_active = false;
+    ui::shutdown();
     showMouse(true);
     if (g_mouseHook) { UnhookWindowsHookEx(g_mouseHook); g_mouseHook = nullptr; }
     if (g_patched) g_patched = !patchCode(END_SCENE_BYTES);

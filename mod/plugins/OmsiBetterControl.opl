@@ -4,7 +4,7 @@ OmsiBetterControl - Xbox-Controller fuer OMSI 2
 OmsiBetterControl.dll
 
 [varlist]
-26
+34
 cp_licht_standlicht_sw
 cp_schluessel_rot_mode
 bremse_halte
@@ -31,13 +31,21 @@ engine_on
 lights_sw_blinker
 lights_sw_fern
 lights_sw_warnblinker
+afr_ein
+afr_mode
+afr_modul
+IBIS_mode
+IBIS_RouteIndex
+IBIS_TerminusIndex
+cp_drucker_sw
+afr_fahrt
 
 [systemvarlist]
 1
 Pause
 
 [triggers]
-45
+61
 door_haltewunsch
 door_haltewunsch_2
 bus_doorfront0
@@ -83,3 +91,19 @@ kw_s_minus
 kw_s_N
 kw_s_R
 cp_schalter_ASR_off_toggle
+IBIS_0
+IBIS_1
+IBIS_2
+IBIS_3
+IBIS_4
+IBIS_5
+IBIS_6
+IBIS_7
+IBIS_8
+IBIS_9
+IBIS_eingabe
+IBIS_setmode_linie_kurs
+IBIS_setmode_route
+IBIS_setmode_ziel
+IBIS_Modul
+cp_drucker_toggle
