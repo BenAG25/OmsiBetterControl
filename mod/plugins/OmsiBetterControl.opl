@@ -4,7 +4,10 @@ OmsiBetterControl - Xbox-Controller fuer OMSI 2
 OmsiBetterControl.dll
 
 [varlist]
-21
+24
+bremse_halte
+doorTarget_23
+doorTarget_45
 engine_n
 antrieb_getr_gangvorwahl
 bremse_feststell
@@ -32,7 +35,9 @@ lights_sw_warnblinker
 Pause
 
 [triggers]
-43
+45
+door_haltewunsch
+door_haltewunsch_2
 bus_doorfront0
 bus_doorfront1
 bus_dooraft

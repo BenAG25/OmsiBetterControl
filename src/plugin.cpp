@@ -10,6 +10,7 @@
 #include <map>
 #include "steering.h"
 #include "menu.h"
+#include "doors.h"
 #include "overlay.h"
 
 typedef unsigned char u8;
@@ -28,6 +29,7 @@ enum : uintptr_t {
     G_CAM_ACTIVE = 0x8616E0,     // ausgewaehlte Kamera
     G_AUTOCENTER = 0x86280D,     // Option "Lenkradzentrierung"
     G_PROGMAN = 0x862F28,
+    G_VIEW_MODE = 0x8590CC,      // Zeiger auf die Ansicht: 0 Fahrer, 1 Fahrgast, 2 aussen, 3 Karte
     F_PLAYER_VEHICLE = 0x74A43C, // liefert das Spielerfahrzeug
     F_GAME_COMMAND = 0x706354,   // fuehrt Ansichts-Befehle aus
     F_END_SCENE_CALL = 0x6FA82B, // "call device->EndScene" am Ende des fertigen 3D-Bildes
@@ -51,6 +53,8 @@ static const Sig SIGS[] = {
 struct GameCommand { const char* name; uintptr_t addr; };
 static const GameCommand COMMANDS[] = {
     {"view_toggle_viewpoint", 0x707054},
+    {"view_set_driver", 0x707170},
+    {"view_set_outside", 0x7071AC},
     {"view_reset_direction", 0x707294},
     {"view_interiorcam_minus", 0x7072E0},
     {"view_interiorcam_plus", 0x707304},
@@ -68,17 +72,39 @@ static const char* const DEFAULT_ACTIONS[2][B_COUNT] = {
      "kw_fernlicht_toggle", "kw_standlicht_toggle", "", "", "", "",
      "kw_wipermode_up", "cp_wischer_intervall_toggle", "view_interiorcam_minus", "view_interiorcam_plus"}};
 
+// Feste Belegung fuer "Optimale Xbox-Belegung"; A, B, Ansicht und Menue sind noch frei
+static const char* const OPTIMAL_ACTIONS[B_COUNT] = {
+    "", "", "bus_dooraft", "parking_brake_toggle", "blinker_links", "blinker_rechts", "", "", "horn", "kamera_innen_aussen",
+    "tuer1", "tueren_hinten", "tueren_alle", "tuer2"};
+
 struct Config {
     SteerConfig steer;
     float gasDz = 0.03f, gasExp = 1.3f, brakeDz = 0.03f, brakeExp = 1.5f;
     float camYaw = 120, camPitch = 75, camDz = 0.15f, camExp = 2.0f;
-    bool camInvertY = false, steering = true, pedals = true, camera = true, buttons = true, menu = true, disableOmsiCtrl = true;
+    bool camInvertY = false, steering = true, pedals = true, camera = true, buttons = true, menu = true, disableOmsiCtrl = true, optimal = true, hideCursor = true;
     std::string action[2][B_COUNT];
 };
 
 struct Pad { bool connected = false; float lx = 0, rx = 0, ry = 0, lt = 0, rt = 0; WORD buttons = 0; };
 
+struct Setting { const wchar_t* name; const wchar_t* info; const char* section; const char* key; bool Config::*value; };
+static const Setting SETTINGS[] = {
+    {L"Optimale Xbox-Belegung", L"Steuerkreuz: T\u00FCren, LB/RB: Blinker, R3: Kamera innen/au\u00DFen, L3: Hupe", "Allgemein", "OptimaleBelegung", &Config::optimal},
+    {L"Schnellmen\u00FC", L"X halten: Fahrer, Y halten: Fahrg\u00E4ste", "Allgemein", "Schnellmenue", &Config::menu},
+    {L"Lenkung", L"Linker Stick dreht das Lenkrad", "Allgemein", "Lenkung", &Config::steering},
+    {L"Gas und Bremse", L"RT und LT", "Allgemein", "Pedale", &Config::pedals},
+    {L"Kamera", L"Rechter Stick bewegt die Kamera", "Allgemein", "Kamera", &Config::camera},
+    {L"Kamera hoch/runter tauschen", L"Rechter Stick nach oben schaut nach unten", "Kamera", "HochRunterTauschen", &Config::camInvertY},
+    {L"Mauszeiger ausblenden", L"Solange der Controller benutzt wird. Maus bewegen holt ihn zur\u00FCck", "Allgemein", "MauszeigerAusblenden", &Config::hideCursor},
+    {L"Tasten", L"Alle Controller-Tasten (dieses Men\u00FC geht immer)", "Allgemein", "Tasten", &Config::buttons},
+    {L"OMSI-Controllersteuerung abschalten", L"Aus nur, wenn du zus\u00E4tzlich ein Lenkrad in OMSI benutzt", "Allgemein", "OmsiControllerAbschalten", &Config::disableOmsiCtrl},
+};
+static const int SETTING_COUNT = sizeof SETTINGS / sizeof SETTINGS[0];
+
 static Config g_cfg;
+static bool g_settingsOpen = false, g_omsiCtrlOff = false;
+static int g_settingsRow = 0;
+static DoorState g_doors;
 static Pad g_pad;
 static SteerState g_steer;
 static float g_camVX = 0, g_camVY = 0;
@@ -167,6 +193,8 @@ static void loadConfig() {
     c.pedals = iniBool("Allgemein", "Pedale", true);
     c.camera = iniBool("Allgemein", "Kamera", true);
     c.buttons = iniBool("Allgemein", "Tasten", true);
+    c.hideCursor = iniBool("Allgemein", "MauszeigerAusblenden", true);
+    c.optimal = iniBool("Allgemein", "OptimaleBelegung", true);
     c.menu = iniBool("Allgemein", "Schnellmenue", true);
     c.disableOmsiCtrl = iniBool("Allgemein", "OmsiControllerAbschalten", true);
     for (int l = 0; l < 2; l++)
@@ -240,6 +268,10 @@ static u8* playerVehicle() {
 }
 
 static bool gameCommand(const std::string& name) {
+    if (name == "kamera_innen_aussen") {
+        int* mode = mem<int*>(G_VIEW_MODE);
+        return gameCommand(mode && *mode > 1 ? "view_set_driver" : "view_set_outside");
+    }
     for (const GameCommand& c : COMMANDS) {
         if (name != c.name) continue;
         void* pm = mem<void*>(G_PROGMAN);
@@ -304,15 +336,18 @@ static void drive(u8* player, float dt) {
     u8* v = field<u8*>(player, V_PARENT);
     if (!v) v = player;
     if (v != g_lastVehicle) {
-        g_lastVehicle = v; g_steer = SteerState(); g_gasHeld = g_brakeHeld = false;
+        g_lastVehicle = v; g_steer = SteerState(); g_gasHeld = g_brakeHeld = false; g_doors = DoorState();
         logf("Spielerfahrzeug erkannt");
     }
     if (field<u8>(v, V_AI)) return;             // KI faehrt
 
     if (g_cfg.disableOmsiCtrl && mem<u8>(G_CTRL_ENABLED)) {
         mem<u8>(G_CTRL_ENABLED) = 0;
+        g_omsiCtrlOff = true;
         logf("OMSI-eigene Controllersteuerung abgeschaltet (sonst doppelte Eingaben)");
     }
+
+    if (!g_cfg.disableOmsiCtrl && g_omsiCtrlOff) { mem<u8>(G_CTRL_ENABLED) = 1; g_omsiCtrlOff = false; }
 
     if (g_cfg.pedals) {
         pedal(v, V_THROTTLE, pedalCurve(g_pad.rt, g_cfg.gasDz, g_cfg.gasExp), g_gasHeld);
@@ -366,8 +401,23 @@ static void camera(float dt) {
 }
 
 // ---------------------------------------------------------------- Tasten
+static int press(const std::string& a);
+static void pulse(const std::string& action) {
+    int t = press(action);
+    if (t >= 0) g_pulse[t] = 3;
+}
+
+static float speedKmh() { return g_lastVehicle ? std::fabs(field<float>(g_lastVehicle, V_SPEED)) * 3.6f : 0; }
+
+struct Host : MenuHost {
+    bool var(const char* n, float& v) override { return busVar(n, v); }
+    void trigger(const char* n) override { if (!doorAction(*this, g_doors, n, speedKmh())) { int t = triggerIndex(n); if (t >= 0) g_pulse[t] = 3; } }
+    void hold(const char* n) override { int t = triggerIndex(n); if (t >= 0) g_menuHeld[t] = 1; }
+};
+static Host g_host;
+
 static int press(const std::string& a) {        // Rueckgabe: zu haltendes Ereignis oder -1
-    if (a.empty() || gameCommand(a)) return -1;
+    if (a.empty() || gameCommand(a) || doorAction(g_host, g_doors, a, speedKmh())) return -1;
     int side = a == "blinker_links" ? 1 : a == "blinker_rechts" ? 2 : 0;
     if (side) {                                 // gleiche Seite nochmal = Blinker aus
         float b;
@@ -383,30 +433,52 @@ static int press(const std::string& a) {        // Rueckgabe: zu haltendes Ereig
     return t;
 }
 
-static void pulse(const std::string& action) {
-    int t = press(action);
-    if (t >= 0) g_pulse[t] = 3;
+static const std::string& action(bool layer2, int b) {
+    static const std::string none;
+    static const std::vector<std::string> optimal(OPTIMAL_ACTIONS, OPTIMAL_ACTIONS + B_COUNT);
+    if (g_cfg.optimal) return layer2 ? none : optimal[b];
+    return g_cfg.action[layer2][b];
 }
 
-struct Host : MenuHost {
-    bool var(const char* n, float& v) override { return busVar(n, v); }
-    void trigger(const char* n) override { int t = triggerIndex(n); if (t >= 0) g_pulse[t] = 3; }
-    void hold(const char* n) override { int t = triggerIndex(n); if (t >= 0) g_menuHeld[t] = 1; }
-};
-static Host g_host;
+static void toggleSetting(const Setting& s) {
+    bool on = g_cfg.*s.value = !(g_cfg.*s.value);
+    if (!WritePrivateProfileStringA(s.section, s.key, on ? "1" : "0", iniPath().c_str()))
+        logf("INI nicht beschreibbar (Fehler %lu) - %s gilt nur bis zum Beenden", GetLastError(), s.key);
+}
+
+// true: das Einstellungsmenue hat die Tasten in diesem Bild verbraucht
+static bool settingsButtons(WORD now, WORD down) {
+    const WORD both = BUTTON_MASK[B_BACK] | BUTTON_MASK[B_START];
+    bool combo = (now & both) == both && (down & both);
+    if (!g_settingsOpen) {
+        if (!combo) return false;
+        g_settingsOpen = true;
+        g_menuButton = -1; g_menu = MenuState();
+        for (int& l : g_latched) l = -1;
+    } else if (combo || (down & BUTTON_MASK[B_B])) g_settingsOpen = false;
+    else if (down & BUTTON_MASK[B_UP]) g_settingsRow = (g_settingsRow + SETTING_COUNT - 1) % SETTING_COUNT;
+    else if (down & BUTTON_MASK[B_DOWN]) g_settingsRow = (g_settingsRow + 1) % SETTING_COUNT;
+    else if (down & (BUTTON_MASK[B_A] | BUTTON_MASK[B_LEFT] | BUTTON_MASK[B_RIGHT])) toggleSetting(SETTINGS[g_settingsRow]);
+    g_backUsed = true;                          // Loslassen der Ansicht-Taste soll nichts ausloesen
+    return true;
+}
 
 static void buttons(bool inBus, float dt) {
     WORD now = g_cfg.buttons ? g_pad.buttons : 0, down = now & ~g_prevButtons, up = ~now & g_prevButtons;
     g_prevButtons = now;
     for (int& p : g_pulse) if (p > 0) p--;
+    static WORD rawPrev = 0;                    // Einstellungen gehen auch bei abgeschalteten Tasten
+    WORD raw = g_pad.buttons, rawDown = raw & ~rawPrev;
+    rawPrev = raw;
+    if (settingsButtons(raw, rawDown)) down = 0;
     const WORD back = BUTTON_MASK[B_BACK];
-    if (down & back) g_backUsed = false;
+    if ((down & back) && !g_settingsOpen) g_backUsed = false;
 
     // X/Y gehalten: Schnellmenue. Kurz angetippt: normale Tastenfunktion beim Loslassen.
     if (g_menuButton >= 0) {
         g_menuTime += dt;
         if (!(now & BUTTON_MASK[g_menuButton])) {
-            if (!g_menuUsed && g_menuTime < 0.25f && g_pad.connected) pulse(g_cfg.action[0][g_menuButton]);
+            if (!g_menuUsed && g_menuTime < 0.25f && g_pad.connected) pulse(action(false, g_menuButton));
             g_menuButton = -1;
             g_menu.open = false;
         }
@@ -433,12 +505,12 @@ static void buttons(bool inBus, float dt) {
         if ((down & BUTTON_MASK[b]) && !forMenu) {
             bool shift = (now & back) != 0;
             if (shift) g_backUsed = true;
-            g_latched[b] = press(g_cfg.action[shift][b]);
+            g_latched[b] = press(action(shift, b));
         }
         if (up & BUTTON_MASK[b]) g_latched[b] = -1;
     }
     // Ansicht-Taste: kurz gedrueckt = eigene Funktion, gehalten = zweite Ebene
-    if ((up & back) && !g_backUsed && g_cfg.buttons && g_pad.connected) pulse(g_cfg.action[0][B_BACK]);
+    if ((up & back) && !g_backUsed && g_cfg.buttons && g_pad.connected) pulse(action(false, B_BACK));
 
     for (u8& h : g_held) h = 0;
     for (int t : g_latched) if (t >= 0 && t < (int)g_held.size()) g_held[t] = 1;
@@ -446,6 +518,11 @@ static void buttons(bool inBus, float dt) {
     for (u8& h : g_menuHeld) h = 0;
     MenuView view;
     menuStep(g_host, g_menu, dx, dy, heldX, dt, view);
+    if (inBus) doorStep(g_host, g_doors, dt);
+    if (g_settingsOpen) {
+        for (const Setting& s : SETTINGS) view.rows.push_back({s.name, s.info, g_cfg.*s.value});
+        view.row = g_settingsRow;
+    }
     EnterCriticalSection(&g_viewLock);
     std::swap(g_view, view);
     LeaveCriticalSection(&g_viewLock);
@@ -457,13 +534,13 @@ static void drawView(IDirect3DDevice9* dev) {
     EnterCriticalSection(&g_viewLock);
     view = g_view;
     LeaveCriticalSection(&g_viewLock);
-    if (view.alpha <= 0) return;
+    if (view.alpha <= 0 && view.rows.empty()) return;
     overlay::render(dev, view);
     if (!g_overlayLogged) {
         g_overlayLogged = true;
         D3DVIEWPORT9 vp = {};
         dev->GetViewport(&vp);
-        logf("Schnellmenue gezeichnet (%lu x %lu)", vp.Width, vp.Height);
+        logf("Menue gezeichnet (%lu x %lu)", vp.Width, vp.Height);
     }
 }
 static int onDrawCrash(DWORD code) {
@@ -507,9 +584,46 @@ static void installOverlay() {
     logf(g_patched ? "Anzeige bereit" : "Anzeige nicht moeglich: kein Zugriff");
 }
 
+// ---------------------------------------------------------------- Mauszeiger
+// OMSI selbst benutzt nur SetCursor. Der ShowCursor-Zaehler gehoert daher allein uns.
+static BOOL(WINAPI* g_getCursorPos)(LPPOINT) = GetCursorPos;
+static bool g_cursorHidden = false;
+static POINT g_mousePos = {};
+static float g_mouseIdle = 0;                   // Sekunden seit der letzten Mausbewegung
+static HHOOK g_mouseHook = nullptr;
+
+static void showMouse(bool show) {
+    if (show != g_cursorHidden) return;
+    ShowCursor(show);
+    g_cursorHidden = !show;
+}
+static void mouseCheck(bool clicked) {
+    POINT p;
+    if (!g_getCursorPos(&p)) return;
+    if (!clicked && std::abs(p.x - g_mousePos.x) + std::abs(p.y - g_mousePos.y) < 4) return;    // Zittern zaehlt nicht
+    g_mousePos = p;
+    g_mouseIdle = 0;
+    showMouse(true);
+}
+// Laeuft auch in OMSI-Dialogen, waehrend das Spiel selbst steht
+static LRESULT CALLBACK mouseHook(int code, WPARAM msg, LPARAM l) {
+    if (code == HC_ACTION) mouseCheck(msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN || msg == WM_MBUTTONDOWN || msg == WM_MOUSEWHEEL);
+    return CallNextHookEx(nullptr, code, msg, l);
+}
+static void cursorStep(float dt) {
+    if (!g_mouseHook) g_mouseHook = SetWindowsHookExA(WH_MOUSE, mouseHook, nullptr, GetCurrentThreadId());
+    g_mouseIdle += dt;
+    mouseCheck(false);
+    bool used = g_pad.buttons || g_pad.lt > 0.05f || g_pad.rt > 0.05f || applyDeadzone(g_pad.lx, g_cfg.steer.deadzone) != 0
+             || std::sqrt(g_pad.rx * g_pad.rx + g_pad.ry * g_pad.ry) > g_cfg.camDz;
+    if (!g_cfg.hideCursor || !g_pad.connected) showMouse(true);
+    else if (used && g_mouseIdle > 2) showMouse(false);
+}
+
 // ---------------------------------------------------------------- Ablauf pro Bild
 static void step(float dt) {
     u8* v = playerVehicle();
+    cursorStep(dt);
     g_varValue = g_varNew;                       // Werte des letzten Bildes uebernehmen
     std::fill(g_varNew.begin(), g_varNew.end(), NAN);
     buttons(v != nullptr && !g_paused, dt);
@@ -524,6 +638,7 @@ static void step(float dt) {
 
 static int onCrash(DWORD code) {
     g_active = false;
+    showMouse(true);
     logf("Unerwarteter Fehler 0x%08lX - Plugin schaltet sich ab", code);
     return EXCEPTION_EXECUTE_HANDLER;
 }
@@ -559,12 +674,14 @@ void __stdcall PluginStart(void*) {
     }
     QueryPerformanceFrequency(&g_freq); QueryPerformanceCounter(&g_last);
     g_active = versionOk();
-    logf("OmsiBetterControl 1.2 gestartet, %d Ereignisse, XInput %s", (int)g_triggers.size(), g_xinput ? "ok" : "FEHLT");
+    logf("OmsiBetterControl 1.3 gestartet, %d Ereignisse, XInput %s", (int)g_triggers.size(), g_xinput ? "ok" : "FEHLT");
     logf(g_active ? "OMSI-Version passt (2.3.004)" : "Diese OMSI-Version wird nicht unterstuetzt (noetig: 2.3.004) - Plugin bleibt inaktiv");
     if (g_active) installOverlay();
 }
 void __stdcall PluginFinalize() {
     g_active = false;
+    showMouse(true);
+    if (g_mouseHook) { UnhookWindowsHookEx(g_mouseHook); g_mouseHook = nullptr; }
     if (g_patched) g_patched = !patchCode(END_SCENE_BYTES);
     logf("Beendet");
 }

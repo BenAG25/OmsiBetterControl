@@ -7,21 +7,29 @@ Xbox-Controller-Mod für das originale OMSI 2 (Version 2.3.004). Funktioniert mi
 Auf GitHub **Code → Download ZIP** wählen, entpacken und `mod\Installieren.bat` doppelklicken, zum Entfernen `mod\Deinstallieren.bat`. OMSI muss dabei geschlossen sein.
 Im Spiel ist nichts einzustellen. Solange der Controller verbunden ist, schaltet die Mod OMSIs eigene Controllersteuerung ab.
 
-## Steuerung
+## Steuerung (optimale Xbox-Belegung)
 
 | Eingabe | Funktion |
 |---|---|
 | Linker Stick | Dreht das Lenkrad. Der Ausschlag bestimmt das Tempo, nicht die Position. Loslassen: Lenkrad bleibt stehen |
 | RT / LT | Gas / Bremse, stufenlos |
 | Rechter Stick | Kamera |
-| R3 / L3 | Blick zurücksetzen / Hupe |
-| A / B | Tür 1 / Tür 2 |
-| **X halten** | Schnellmenü Fahrer (siehe unten), kurz antippen: Haltestellenbremse |
-| **Y halten** | Schnellmenü Fahrgäste, kurz antippen: Feststellbremse |
+| R3 (rechten Stick drücken) | Kamera innen / außen |
+| L3 (linken Stick drücken) | Hupe |
 | LB / RB | Blinker links / rechts, nochmal drücken = aus |
-| Steuerkreuz hoch / links / runter / rechts | D / N / R / Scheinwerfer |
-| Menü | Motor starten (halten) |
-| Ansicht | Kameraansicht wechseln |
+| Steuerkreuz hoch | 1. Tür auf / zu |
+| Steuerkreuz rechts | 2. Tür auf / zu |
+| Steuerkreuz runter | alle hinteren Türen auf / zu |
+| Steuerkreuz links | alle Türen auf / zu |
+| **X halten** | Schnellmenü Fahrer, kurz antippen: Haltestellenbremse |
+| **Y halten** | Schnellmenü Fahrgäste, kurz antippen: Feststellbremse |
+| **Ansicht + Menü zusammen** | Einstellungen |
+| A, B, Ansicht, Menü | frei |
+
+Zum Öffnen der Türen zieht die Mod die Haltestellenbremse selbst an und löst sie wieder, wenn alle Türen zu sind.
+Während der Fahrt bleiben die Türen zu. Hintere Türen schließen mit etwa 3 Sekunden Verzögerung, wie im Bus vorgesehen.
+
+Solange du den Controller benutzt, ist der Mauszeiger ausgeblendet. Sobald du die Maus bewegst, ist er wieder da.
 
 ## Schnellmenü
 
@@ -34,21 +42,19 @@ X oder Y gedrückt halten und mit dem Steuerkreuz bedienen: links/rechts wählt 
 
 Das Menü zeigt den echten Zustand des Busses. Was ein Bus nicht hat, wird ausgeblendet. Abschalten: `Schnellmenue=0` in der INI.
 
-## Zweite Tastenebene
+## Einstellungen im Spiel
 
-**Ansicht halten** und dazu:
+Ansicht und Menü (die zwei kleinen Tasten in der Mitte) gleichzeitig drücken. Steuerkreuz wählt, A schaltet um, B schließt.
+Dort lassen sich Belegung, Schnellmenü, Lenkung, Pedale, Kamera, Mauszeiger und Tasten an- und ausschalten. Alles wird gespeichert.
 
-| Taste | Funktion |
-|---|---|
-| A / B | Batterie-Trennschalter / Warnblinker |
-| X / Y | Innenlicht / Fahrerlicht |
-| LB / RB | Fernlicht / Standlicht |
-| Steuerkreuz hoch / runter | Wischer / Intervallwischer |
-| Steuerkreuz links / rechts | Fahrerkamera wechseln |
+## Eigene Belegung
+
+Ist „Optimale Xbox-Belegung“ aus, gelten die Abschnitte `[Tasten]` und `[TastenMitAnsicht]` der INI (zweite Ebene: Ansicht halten).
+Voreingestellt sind dort Türflügel auf A/B, Gänge auf dem Steuerkreuz und Motorstart auf Menü.
 
 Manche Busse verwenden andere Ereignisnamen. Dann passiert bei der Taste nichts.
 
-## Einstellen
+## Feineinstellung
 
 `plugins\OmsiBetterControl.ini` im OMSI-Ordner ändern und speichern. Das laufende Spiel übernimmt es nach etwa 1 Sekunde.
 

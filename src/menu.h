@@ -71,8 +71,8 @@ inline const Menu& passengerMenu() {    // Taste Y
         onOff(L"Innenlicht oben", I_LAMP2, I_LAMP2, "cp_licht_oberdeck_sw", "cp_licht_oberdeck_toggle"),
         onOff(L"Innenlicht", I_LAMP1, I_LAMP1, "cp_licht_unterdeck_sw", "cp_licht_unterdeck_toggle"),
         onOff(L"Haltestellenbremse", I_HALT, I_HALT, "bremse_halte_sw", "bus_dooraft"),
-        onOff(L"T\u00FCr 1", I_DOOR1_OPEN, I_DOOR1_SHUT, "doorTarget_0", "bus_doorfront0", false, L"Auf", L"Zu"),
-        onOff(L"T\u00FCr 2", I_DOOR2_OPEN, I_DOOR2_SHUT, "doorTarget_1", "bus_doorfront1", false, L"Auf", L"Zu"),
+        {L"T\u00FCr 1", {{L"Auf", I_DOOR1_OPEN, false, {{"doorTarget_0", 0.5f, 9, "tuer1_auf"}}}, {L"Zu", I_DOOR1_SHUT, true, {{"doorTarget_0", -9, 0.5f, "tuer1_zu"}}}}},
+        {L"T\u00FCr 2", {{L"Auf", I_DOOR2_OPEN, false, {{"doorTarget_23", 0.5f, 9, "tuer2_auf"}}}, {L"Zu", I_DOOR2_SHUT, true, {{"doorTarget_23", -9, 0.5f, "tuer2_zu"}}}}},
         onOff(L"Kinderwagen", I_STROLLER, I_STROLLER, "door_handsteuerung", "cp_schalter_kinderwagen"),
     }, 3};
     return m;
@@ -80,7 +80,11 @@ inline const Menu& passengerMenu() {    // Taste Y
 
 // Was gezeichnet werden soll (wird an den Zeichencode uebergeben)
 struct MenuTile { Icon icon; bool dim; float dx, dy, grow, alpha; };   // dx/dy in Kachelschritten
-struct MenuView { float alpha = 0; std::vector<MenuTile> tiles; const wchar_t* name = L""; const wchar_t* value = L""; };
+struct SettingRow { const wchar_t* name; const wchar_t* info; bool on; };
+struct MenuView {
+    float alpha = 0; std::vector<MenuTile> tiles; const wchar_t* name = L""; const wchar_t* value = L"";
+    std::vector<SettingRow> rows; int row = 0;      // Einstellungsmenue, leer = zu
+};
 
 struct MenuHost {                                   // Verbindung zum Spiel
     virtual bool var(const char* name, float& v) = 0;     // false: dieser Bus hat die Variable nicht

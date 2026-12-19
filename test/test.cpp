@@ -18,7 +18,15 @@ static void jmp(uintptr_t a, void* to) { u8* p = &mem<u8>(a); p[0] = 0xE9; *(int
 // ---- nachgebauter Bus: Skriptverhalten der OMSI-Busse (siehe cockpit.osc, lights.osc, door.osc)
 static std::map<std::string, float> bus;
 static std::map<std::string, bool> busPrev;
+static void rearDoor(bool request, const char* target, int i, float dt) {   // wie DoorMid_Open / DoorAftCalc
+    static float open[2];
+    if (request && bus["bremse_halte"] > 0.5f && bus["bremse_halte_sw"] > 0.5f) { bus[target] = 1; open[i] = 0; }
+    if ((open[i] += dt) > 3) bus[target] = 0;
+}
 static void busFrame(float dt = 0.01f) {
+    bool rearOpen = bus["doorTarget_23"] > 0 || bus["doorTarget_45"] > 0;
+    if (bus["bremse_halte_sw"] > 0.5f) { if (std::fabs(field<float>(veh, V_SPEED)) < 1) bus["bremse_halte"] = 1; }
+    else if (!rearOpen) bus["bremse_halte"] = 0;
     step(dt);
     for (size_t i = 0; i < g_varNames.size(); i++) { auto it = bus.find(g_varNames[i]); u8 w; if (it != bus.end()) AccessVariable((unsigned short)i, &it->second, &w); }
     static float starter = 0;
@@ -27,7 +35,10 @@ static void busFrame(float dt = 0.01f) {
         const std::string& n = g_triggers[i];
         bool press = on && !busPrev[n]; busPrev[n] = on != 0;
         auto tog = [&](const char* t, const char* v) { if (press && n == t) bus[v] = bus[v] > 0.5f ? 0.f : 1.f; };
-        tog("parking_brake_toggle", "bremse_feststell"); tog("bus_dooraft", "bremse_halte_sw"); tog("bus_doorfront0", "doorTarget_0");
+        tog("parking_brake_toggle", "bremse_feststell"); tog("bus_dooraft", "bremse_halte_sw");
+        if (bus["bremse_halte"] > 0.5f) { tog("bus_doorfront0", "doorTarget_0"); tog("bus_doorfront1", "doorTarget_1"); }
+        if (n == "door_haltewunsch") rearDoor(on != 0, "doorTarget_23", 0, dt);
+        if (n == "door_haltewunsch_2") rearDoor(press, "doorTarget_45", 1, dt);
         tog("kw_wipermode_up", "cp_wischer_einaus_sw"); tog("cp_wischer_intervall_toggle", "cp_wischer_intervall_sw"); tog("cp_schalter_ASR_off_toggle", "cp_ASR_off");
         float& key = bus["cp_schluessel_rot"];
         if (press && n == "automatic_D") bus["antrieb_getr_gangvorwahl"] = 4;
@@ -47,12 +58,64 @@ static void tap(Button b) { g_pad.buttons |= BUTTON_MASK[b]; wait(0.05f); g_pad.
 static void hold(Button b) { g_pad.buttons = BUTTON_MASK[b]; wait(0.3f); }
 static void letGo() { g_pad.buttons = 0; wait(0.4f); }
 static std::wstring shown() { return std::wstring(g_view.name) + L"=" + g_view.value; }
+static POINT fakeMouse = {100, 100};
+static BOOL WINAPI fakeCursorPos(LPPOINT p) { *p = fakeMouse; return TRUE; }
+static int cursorCount() { ShowCursor(TRUE); return ShowCursor(FALSE); }     // >= 0: sichtbar
+static void cursorTests() {
+    g_getCursorPos = fakeCursorPos; g_cfg.hideCursor = true; reset(0); g_pad.buttons = 0; wait(2.5f); int normal = cursorCount();
+    CHECK(!g_cursorHidden, "Controller liegt nur da: Zeiger bleibt");
+    g_pad.rx = 1; wait(3); CHECK(g_cursorHidden && cursorCount() == normal - 1, "RS bewegt Kamera: Zeiger weg und bleibt weg");
+    g_pad.rx = 0; wait(5); CHECK(g_cursorHidden, "bleibt auch danach weg");
+    fakeMouse.x += 2; wait(0.1f); CHECK(g_cursorHidden, "Zittern der Maus zaehlt nicht");
+    fakeMouse.x += 20; wait(0.02f); CHECK(!g_cursorHidden && cursorCount() == normal, "Maus bewegt: Zeiger sofort da");
+    g_pad.rt = 1; wait(1); CHECK(!g_cursorHidden, "kein Flackern bei Maus und Gas zugleich"); wait(1.5f); CHECK(g_cursorHidden, "nach 2 s ohne Maus wieder weg");
+    mouseHook(HC_ACTION, WM_LBUTTONDOWN, 0); CHECK(!g_cursorHidden, "Mausklick holt ihn zurueck"); wait(2.5f);
+    g_cfg.hideCursor = false; wait(0.1f); CHECK(!g_cursorHidden && cursorCount() == normal, "abgeschaltet: Zeiger immer da"); g_cfg.hideCursor = true;
+    wait(0.1f); CHECK(g_cursorHidden, "wieder an"); g_pad = Pad(); wait(0.1f); CHECK(!g_cursorHidden && cursorCount() == normal, "Controller getrennt: Zeiger da"); reset(0);
+}
+static bool front(float v) { return bus["doorTarget_0"] == v && bus["doorTarget_1"] == v; }
+static void newLayoutTests() {
+    for (auto& n : g_varNames) bus[n] = 0;
+    g_cfg = Config(); loadConfig(); CHECK(g_cfg.optimal, "Optimale Belegung ist von Haus aus an");
+    reset(0); letGo(); g_doors = DoorState();
+    tap(B_UP); wait(1.5f); CHECK(front(1) && bus["bremse_halte_sw"] == 1 && bus["doorTarget_23"] == 0, "hoch: 1. Tuer auf (beide Fluegel), Haltestellenbremse von selbst");
+    tap(B_UP); wait(1.5f); CHECK(front(0) && bus["bremse_halte_sw"] == 0, "hoch: 1. Tuer zu, Haltestellenbremse wieder los");
+    tap(B_RIGHT); wait(8); CHECK(bus["doorTarget_23"] == 1 && bus["doorTarget_45"] == 0 && front(0), "rechts: nur 2. Tuer auf und bleibt offen");
+    tap(B_UP); wait(1.5f); CHECK(front(1) && bus["doorTarget_23"] == 1, "dazu 1. Tuer auf");
+    tap(B_RIGHT); wait(4); CHECK(bus["doorTarget_23"] == 0 && front(1) && bus["bremse_halte_sw"] == 1, "rechts: 2. Tuer zu, 1. bleibt offen, Bremse bleibt");
+    tap(B_LEFT); wait(4); CHECK(front(0) && bus["bremse_halte"] == 0, "links: alle zu, Bremse los");
+    tap(B_LEFT); wait(8); CHECK(front(1) && bus["doorTarget_23"] == 1 && bus["doorTarget_45"] == 1, "links: alle Tueren auf und bleiben offen");
+    tap(B_LEFT); wait(5); CHECK(front(0) && bus["doorTarget_23"] == 0 && bus["doorTarget_45"] == 0 && bus["bremse_halte"] == 0, "links: alle Tueren zu");
+    tap(B_DOWN); wait(1); CHECK(bus["doorTarget_23"] == 1 && bus["doorTarget_45"] == 1 && front(0), "runter: hintere Tueren auf");
+    bus["bremse_halte_sw"] = 0; wait(5); CHECK(bus["doorTarget_23"] == 0 && !g_doors.rear[0], "Bremse von Hand geloest: hintere Tueren gehen zu");
+    bus["bremse_halte_sw"] = 1; wait(0.5f); tap(B_UP); wait(1.5f); tap(B_UP); wait(1.5f); CHECK(front(0) && bus["bremse_halte_sw"] == 1, "selbst angezogene Haltestellenbremse bleibt beim Schliessen an");
+    bus["bremse_halte_sw"] = 0; wait(1);
+    field<float>(veh, V_SPEED) = 5; tap(B_LEFT); wait(1); CHECK(front(0) && bus["bremse_halte_sw"] == 0, "waehrend der Fahrt bleiben die Tueren zu"); field<float>(veh, V_SPEED) = 0;
+    bus["lights_sw_blinker"] = 1; wait(0.1f); g_pad.buttons = BUTTON_MASK[B_LB]; busFrame(); CHECK(busPrev["blinker_off"] && !busPrev["blinker_left_set"], "LB bei linkem Blinker: aus"); letGo();
+    g_pad.buttons = BUTTON_MASK[B_RB]; busFrame(); CHECK(busPrev["blinker_right_set"], "RB bei linkem Blinker: rechts"); letGo(); bus["lights_sw_blinker"] = 0;
+    int mode = 0; mem<int*>(G_VIEW_MODE) = &mode; tap(B_R3); CHECK(std::string(g_cmdName) == "view_set_outside", "R3: von innen nach aussen"); mode = 2; tap(B_R3); CHECK(std::string(g_cmdName) == "view_set_driver", "R3: von aussen nach innen");
+    g_pad.buttons = BUTTON_MASK[B_L3]; busFrame(); CHECK(busPrev["horn"], "L3: Hupe"); letGo();
+    g_cmdCount = 0; for (Button b : {B_A, B_B, B_BACK, B_START}) { g_pad.buttons = BUTTON_MASK[b]; wait(0.1f); bool any = false; for (auto& p : busPrev) any |= p.second; CHECK(!any && !g_cmdCount, "%s ist frei", BUTTON_NAMES[b]); letGo(); }
+    hold(B_X); tap(B_UP); CHECK(bus["antrieb_getr_gangvorwahl"] == 1 || bus["antrieb_getr_gangvorwahl"] == 4, "Steuerkreuz im Schnellmenue schaltet den Gang"); CHECK(front(0), "und keine Tuer"); letGo();
+    // --- Einstellungsmenue
+    g_pad.buttons = BUTTON_MASK[B_BACK]; wait(0.1f); g_pad.buttons |= BUTTON_MASK[B_START]; wait(0.1f); letGo();
+    CHECK(g_settingsOpen && (int)g_view.rows.size() == SETTING_COUNT, "Ansicht + Menue oeffnet die Einstellungen");
+    tap(B_A); CHECK(!g_cfg.optimal && !g_view.rows[0].on, "A schaltet um"); loadConfig(); CHECK(!g_cfg.optimal, "steht auch in der INI"); tap(B_A); loadConfig(); CHECK(g_cfg.optimal, "und wieder an");
+    for (int i = 0; i < SETTING_COUNT; i++) { bool was = g_cfg.*SETTINGS[i].value; CHECK(g_settingsRow == i, "Zeile %d", i); tap(B_RIGHT); loadConfig(); CHECK(g_cfg.*SETTINGS[i].value != was, "%s gespeichert", SETTINGS[i].key); tap(B_LEFT); loadConfig(); CHECK(g_cfg.*SETTINGS[i].value == was, "%s zurueck", SETTINGS[i].key); tap(B_DOWN); }
+    CHECK(front(0) && bus["bremse_halte_sw"] == 0, "Steuerkreuz schaltet dabei keine Tuer");
+    g_pad.rt = 1; wait(0.1f); CHECK(field<float>(veh, V_THROTTLE) > 0.99f, "Gas geht bei offenen Einstellungen"); g_pad.rt = 0;
+    tap(B_B); CHECK(!g_settingsOpen && g_view.rows.empty(), "B schliesst");
+    g_cfg.buttons = false; g_pad.buttons = BUTTON_MASK[B_BACK] | BUTTON_MASK[B_START]; wait(0.1f); letGo(); CHECK(g_settingsOpen, "geht auch, wenn die Tasten abgeschaltet sind");
+    g_pad.buttons = BUTTON_MASK[B_BACK] | BUTTON_MASK[B_START]; wait(0.1f); letGo(); CHECK(!g_settingsOpen, "nochmal gedrueckt schliesst"); g_cfg.buttons = true;
+    g_cfg.steer.maxRate = -1; loadConfig(); CHECK(g_cfg.steer.maxRate == 0.5f && g_cfg.action[0][B_A] == "bus_doorfront0", "restliche INI ist unbeschaedigt");
+    g_cfg.optimal = false;
+}
 static void menuTests() {
     for (auto& n : g_varNames) bus[n] = 0;
     bus.erase("cp_kneeling_sw");
     for (const Menu* m : {&driverMenu(), &passengerMenu()}) for (auto& it : m->items) for (auto& o : it.options) for (auto& r : o.reqs) {
         bool v = std::find(g_varNames.begin(), g_varNames.end(), r.var) != g_varNames.end();
-        if (!v || triggerIndex(r.trigger) < 0 || (r.altTrigger && triggerIndex(r.altTrigger) < 0)) CHECK(false, "fehlt in der .opl: %s / %s", r.var, r.trigger);
+        DoorState ds; if (!v || (triggerIndex(r.trigger) < 0 && !doorAction(g_host, ds, r.trigger, 0)) || (r.altTrigger && triggerIndex(r.altTrigger) < 0)) CHECK(false, "fehlt in der .opl: %s / %s", r.var, r.trigger);
     }
     bus["antrieb_getr_gangvorwahl"] = 1;
     reset(0); g_pad.buttons = 0; wait(0.1f); g_cmdCount = 0;
@@ -82,7 +145,7 @@ static void menuTests() {
         g_pad.lt = 0; letGo();
     }
     hold(B_Y); CHECK(shown() == L"Haltestellenbremse=An", "Y halten = Fahrgast-Menue");
-    tap(B_RIGHT); tap(B_UP); CHECK(bus["doorTarget_0"] == 1 && shown() == L"T\u00FCr 1=Auf", "Tuer 1 auf");
+    tap(B_RIGHT); tap(B_UP); wait(0.8f); CHECK(front(1) && shown() == L"T\u00FCr 1=Auf", "Tuer 1 auf");
     for (int i = 0; i < 6; i++) tap(B_LEFT); CHECK(shown().find(L"Innenlicht oben") == 0, "Kneeling ausgeblendet, weil der Bus es nicht hat");
     letGo(); CHECK(g_cmdCount == 0, "Steuerkreuz loest im Menue nichts anderes aus");
     g_pad.buttons = 0; for (int i = 0; i < 5; i++) step(0.01f); g_pad.buttons = BUTTON_MASK[B_X]; for (int i = 0; i < 40; i++) step(0.01f); CHECK(g_view.alpha == 0, "Bus ohne bekannte Schalter: kein leeres Menue"); letGo();
@@ -105,7 +168,7 @@ int main() {
     for (int& l : g_latched) l = -1;
     InitializeCriticalSection(&g_viewLock);
     loadConfig(); loadTriggers(); g_active = true;
-    CHECK(g_triggers.size() == 43, ".opl gelesen: %d Ereignisse", (int)g_triggers.size());
+    CHECK(g_triggers.size() == 45, ".opl gelesen: %d Ereignisse", (int)g_triggers.size());
     for (auto& l : g_cfg.action) for (auto& a : l) {
         bool known = a.empty() || a == "blinker_links" || a == "blinker_rechts" || triggerIndex(a) >= 0;
         for (auto& c : COMMANDS) known |= a == c.name;
@@ -142,7 +205,8 @@ int main() {
     reset(0); g_pad.rx = 1; run(1); CHECK(field<float>(camA, C_HDG) > 100 && field<float>(camA, C_HDG) == field<float>(camT, C_HDG), "Kamera dreht (%.0f Grad/s)", field<float>(camA, C_HDG));
     g_pad.rx = 0; run(0.5f); float hd = field<float>(camA, C_HDG); run(1); CHECK(field<float>(camA, C_HDG) == hd, "Kamera bleibt stehen");
     g_pad.ry = 1; run(5); CHECK(field<float>(camA, C_HGT) == 85, "Hochschauen begrenzt");
-    // --- Tasten
+    // --- Tasten (alte Belegung aus der INI)
+    g_cfg.optimal = false;
     auto trig = [](const char* n) { u8 x; AccessTrigger((unsigned short)triggerIndex(n), &x); return x != 0; };
     reset(0); run(0.1f); g_pad.buttons = BUTTON_MASK[B_A]; step(0.01f); CHECK(trig("bus_doorfront0"), "A = Tuer 1");
     g_pad.buttons = 0; step(0.01f); CHECK(!trig("bus_doorfront0"), "A losgelassen");
@@ -153,6 +217,8 @@ int main() {
     g_pad.buttons = BUTTON_MASK[B_BACK]; step(0.01f); g_pad.buttons |= BUTTON_MASK[B_B]; step(0.01f); CHECK(trig("blinker_warn_toggle") && !trig("bus_doorfront1"), "Ansicht + B = Warnblinker");
     g_pad.buttons = 0; step(0.01f); CHECK(g_cmdCount == 1 && !trig("blinker_warn_toggle"), "danach kein ungewollter Kamerawechsel");
     menuTests();
+    newLayoutTests();
+    cursorTests();
     // --- Robustheit
     g_playerPtr = nullptr; g_pad.lx = 1; step(0.01f); CHECK(g_active, "kein Fahrzeug: laeuft weiter");
     g_playerPtr = (u8*)0x10; g_lastVehicle = nullptr; safeStep(0.01f); CHECK(!g_active, "ungueltiger Zeiger: schaltet sich ab statt Absturz");

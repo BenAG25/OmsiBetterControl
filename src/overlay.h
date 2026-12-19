@@ -20,7 +20,7 @@ struct Tex { IDirect3DTexture9* t = nullptr; float w = 0, h = 0, u = 0, v = 0; }
 static IDirect3DDevice9* s_dev = nullptr;
 static int s_size = 0;                              // Kantenlaenge der ausgewaehlten Kachel
 static std::map<int, Tex> s_icons;
-static std::map<std::wstring, Tex> s_texts;
+static std::map<std::pair<std::wstring, int>, Tex> s_texts;
 static Tex s_tile;
 static ULONG_PTR s_gdip = 0;
 
@@ -195,11 +195,12 @@ static const Tex& iconTex(Icon i) {
     });
 }
 static const Tex& textTex(const std::wstring& s, float px) {
-    auto it = s_texts.find(s);
+    auto key = std::make_pair(s, (int)(px * 8));
+    auto it = s_texts.find(key);
     if (it != s_texts.end()) return it->second;
     FontFamily fam(L"Segoe UI"); Font font(&fam, px, FontStyleBold, UnitPixel);
     RectF b; { Bitmap tmp(1, 1); Graphics g(&tmp); g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit); g.MeasureString(s.c_str(), -1, &font, PointF(0, 0), StringFormat::GenericTypographic(), &b); }
-    return s_texts[s] = makeTex((int)b.Width + 4, (int)b.Height + 2, [&](Graphics& g) {
+    return s_texts[key] = makeTex((int)b.Width + 4, (int)b.Height + 2, [&](Graphics& g) {
         SolidBrush w(Color(255, 255, 255, 255)); g.DrawString(s.c_str(), -1, &font, PointF(1, 0), StringFormat::GenericTypographic(), &w);
     });
 }
@@ -243,8 +244,40 @@ static void label(const wchar_t* text, float anchorX, float tileTop, float unit,
     quad(&t, tx, std::floor(ly - t.h), t.w, t.h, argb(alpha, 0xFFFFFF), argb(alpha, 0xFFFFFF));
 }
 
+static void write(const std::wstring& s, float px, float x, float midY, float alpha, bool right = false) {
+    const Tex& t = textTex(s, px);
+    x = std::floor(right ? x - t.w : x);
+    float y = std::floor(midY - t.h / 2);
+    quad(&t, x + 1, y + 1, t.w, t.h, argb(0.6f * alpha, 0), argb(0.6f * alpha, 0));
+    quad(&t, x, y, t.w, t.h, argb(alpha, 0xFFFFFF), argb(alpha, 0xFFFFFF));
+}
+static void settingsPanel(const MenuView& view, const D3DVIEWPORT9& vp, float unit) {
+    float row = std::floor(unit * 0.5f), w = std::floor(unit * 7.2f), pad = std::floor(unit * 0.25f), n = (float)view.rows.size();
+    float h = row * (n + 3) + pad, x = std::floor(vp.X + (vp.Width - w) / 2), y = std::floor(vp.Y + (vp.Height - h) / 2);
+    DWORD bg = argb(0.86f, 0x11161C), sel = argb(0.16f, 0xFFFFFF), line = argb(0.5f, 0xFFFFFF);
+    quad(nullptr, x, y, w, h, bg, bg);
+    write(L"OmsiBetterControl \u2013 Einstellungen", unit * 0.25f, x + pad, y + row * 0.65f, 1);
+    quad(nullptr, x + pad, y + row * 1.15f, w - 2 * pad, 2, line, line);
+    float top = y + row * 1.3f;
+    for (size_t i = 0; i < view.rows.size(); i++) {
+        float ry = top + row * i, mid = ry + row / 2;
+        const SettingRow& r = view.rows[i];
+        if ((int)i == view.row) quad(nullptr, x, ry, w, row, sel, sel);
+        write(r.name, unit * 0.2f, x + pad, mid, 1);
+        float bw = std::floor(unit * 0.62f), bh = std::floor(row * 0.62f), bx = x + w - pad - bw, by = std::floor(mid - bh / 2);
+        DWORD c = r.on ? argb(0.95f, 0x2E9E5B) : argb(0.9f, 0x5A626C);
+        quad(nullptr, bx, by, bw, bh, c, c);
+        const Tex& t = textTex(r.on ? L"An" : L"Aus", unit * 0.2f);
+        write(r.on ? L"An" : L"Aus", unit * 0.2f, bx + (bw - t.w) / 2, mid, 1);
+    }
+    float foot = top + row * n;
+    write(view.rows[view.row].info, unit * 0.16f, x + pad, foot + row * 0.5f, 0.85f);
+    write(L"Steuerkreuz: w\u00E4hlen   A: umschalten   B: schlie\u00DFen", unit * 0.16f, x + pad, foot + row * 1.2f, 0.6f);
+}
+
 static void render(IDirect3DDevice9* dev, const MenuView& view) {
-    if (view.alpha <= 0 || view.tiles.empty()) return;
+    bool quick = view.alpha > 0 && !view.tiles.empty();
+    if (!quick && view.rows.empty()) return;
     D3DVIEWPORT9 vp;
     if (FAILED(dev->GetViewport(&vp)) || vp.Height < 200) return;
     float unit = std::floor(vp.Height * 0.0816f), big = std::floor(unit * 1.31f);
@@ -275,6 +308,8 @@ static void render(IDirect3DDevice9* dev, const MenuView& view) {
         SolidBrush b(Color(255, 255, 255, 255)); g.FillPath(&b, &p);
     });
 
+    if (!view.rows.empty()) settingsPanel(view, vp, unit);
+    if (quick) {
     float cx = vp.X + vp.Width / 2.f, cy = vp.Y + vp.Height * 0.484f, pitch = unit * 1.06f, extra = (big - unit) / 2;
     auto place = [&](float d) { return d * pitch + std::min(1.f, std::max(-1.f, d)) * extra; };
     for (const MenuTile& t : view.tiles) {
@@ -286,6 +321,7 @@ static void render(IDirect3DDevice9* dev, const MenuView& view) {
     }
     label(view.name, cx - big / 2 - unit * 0.13f, cy - big / 2, unit, true, view.alpha);
     label(view.value, cx + big / 2 + unit * 0.13f, cy - big / 2, unit, false, view.alpha);
+    }
 
     saved->Apply();
     saved->Release();
