@@ -50,6 +50,7 @@ static void busFrame(float dt = 0.01f) {
         const std::string& n = g_triggers[i];
         bool press = on && !busPrev[n]; busPrev[n] = on != 0;
         auto tog = [&](const char* t, const char* v) { if (press && n == t) bus[v] = bus[v] > 0.5f ? 0.f : 1.f; };
+        if (press && n == "malfunction_reset") bus["elec_failure_general"] = bus["engine_failure_general"] = bus["antrieb_failure_general"] = 0;
         tog("parking_brake_toggle", "bremse_feststell"); tog("bus_dooraft", "bremse_halte_sw");
         if (g_doors.bus.combined) { tog("bus_doorfront0", "doorTarget_0"); tog("bus_doorfront0", "doorTarget_1"); tog("bus_doorfront1", "doorTarget_23"); }
         else if (bus["bremse_halte"] > 0.5f) { tog("bus_doorfront0", "doorTarget_0"); tog("bus_doorfront1", "doorTarget_1"); }
@@ -73,6 +74,7 @@ static void busFrame(float dt = 0.01f) {
 }
 static void wait(float s) { for (float t = 0; t < s; t += 0.01f) busFrame(); }
 static void tap(Button b) { g_pad.buttons |= BUTTON_MASK[b]; wait(0.05f); g_pad.buttons &= ~BUTTON_MASK[b]; wait(0.05f); }
+static void tapKeep(Button b, Button keep) { g_pad.buttons = (WORD)(BUTTON_MASK[keep] | BUTTON_MASK[b]); wait(0.05f); g_pad.buttons = BUTTON_MASK[keep]; wait(0.1f); }
 static void hold(Button b) { g_pad.buttons = BUTTON_MASK[b]; wait(0.3f); }
 static void letGo() { g_pad.buttons = 0; wait(0.4f); }
 static std::wstring shown() { return std::wstring(g_view.name) + L"=" + g_view.value; }
@@ -93,6 +95,16 @@ static void busInfoTests() {
     const std::string omsi = "C:\\Program Files (x86)\\Steam\\steamapps\\common\\OMSI 2\\vehicles\\";      // nur wenn OMSI da ist
     for (const char* f : {"TH_Ueberlandbus\\S315UL_94_Automatik.bus", "TH_Ueberlandbus\\S317UL_Euro3.bus", "MAN_NL_NG\\MAN_EN92_main.bus", "MAN_NL_NG\\MAN_GN92_main.bus"}) if (!readLines(omsi + f).empty()) {
         BusInfo i = readBus(omsi + f); bool th = f[0] == 'T'; CHECK(i.combined == th && i.third == !!strstr(f, "GN92") && i.keyStart == th, "echter Bus %s (je Tuer %d, 3. Tuer %d, Zuendschluessel %d)", f, i.combined, i.third, i.keyStart); }
+}
+static void damageTests() {
+    BusInfo old = g_doors.bus; g_doors.bus.triggers.clear(); bus["elec_failure_general"] = bus["engine_failure_general"] = bus["antrieb_failure_general"] = 0; reset(0); wait(0.2f);
+    auto shownItem = [] { for (int i : availableItems(g_host, driverMenu())) if (driverMenu().items[i].name == std::wstring(L"Unfallschaden")) return true; return false; };
+    CHECK(!shownItem() && !g_damage, "heiler Bus: kein Reparieren im Menue"); ui::g_wantRepair = true; wait(0.1f); CHECK(!wcsncmp(ui::g_hint, L"Kein", 4), "J ohne Schaden: nur ein Hinweis");
+    bus["elec_failure_general"] = 1; wait(0.1f); CHECK(shownItem() && g_damage == DAMAGE_ELEC && wcsstr(ui::g_hint, L"Strom ausgefallen. Taste J"), "Strom weg: Meldung und Menuepunkt");
+    hold(B_Y); for (int i = 0; i < 12 && shown().find(L"Unfallschaden") == std::wstring::npos; i++) { tapKeep(B_RIGHT, B_Y); }
+    CHECK(shown().find(L"Unfallschaden") == 0, "im Schnellmenue erreichbar"); tapKeep(B_UP, B_Y); letGo(); CHECK(bus["elec_failure_general"] == 0 && !g_damage && !shownItem(), "Reparieren: Strom wieder da, Menuepunkt weg");
+    bus["engine_failure_general"] = bus["antrieb_failure_general"] = 1; wait(0.1f); CHECK(g_damage == DAMAGE_ENGINE, "Motorschaden erkannt"); ui::g_wantRepair = true; wait(0.2f); CHECK(!g_damage && bus["engine_failure_general"] == 0, "J repariert");
+    bus["elec_failure_general"] = 1; g_doors.bus.triggers = {"x"}; wait(0.1f); CHECK(!g_damage && !shownItem(), "Bus ohne Reparatur: nichts angeboten"); bus["elec_failure_general"] = 0; g_doors.bus = old; wait(0.1f);
 }
 static void cursorTests() {
     g_getCursorPos = fakeCursorPos; g_cfg.hideCursor = true; reset(0); g_pad.buttons = 0; wait(2.5f); int normal = cursorCount();
@@ -180,6 +192,7 @@ static void menuTests() {
     bus.erase("cp_kneeling_sw");
     for (const Menu* m : {&driverMenu(), &passengerMenu()}) for (auto& it : m->items) for (auto& o : it.options) for (auto& r : o.reqs) {
         bool v = std::find(g_varNames.begin(), g_varNames.end(), r.var) != g_varNames.end();
+        if (!strcmp(r.var, "schaden")) continue;
         DoorState ds; EngineState es; bool own = !strcmp(r.var, "motor") || !strcmp(r.var, "licht"); if ((!v && !own) || (triggerIndex(r.trigger) < 0 && !doorAction(g_host, ds, r.trigger, 0) && !engineAction(es, r.trigger)) || (r.altTrigger && triggerIndex(r.altTrigger) < 0)) CHECK(false, "fehlt in der .opl: %s / %s", r.var, r.trigger);
     }
     bus["antrieb_getr_gangvorwahl"] = 1;
@@ -250,7 +263,7 @@ int main() {
     for (int& l : g_latched) l = -1;
     InitializeCriticalSection(&g_viewLock);
     loadConfig(); loadTriggers(); g_active = true;
-    CHECK(g_triggers.size() == 61, ".opl gelesen: %d Ereignisse", (int)g_triggers.size());
+    CHECK(g_triggers.size() == 62, ".opl gelesen: %d Ereignisse", (int)g_triggers.size());
     for (auto& l : g_cfg.action) for (auto& a : l) {
         bool known = a.empty() || a == "blinker_links" || a == "blinker_rechts" || triggerIndex(a) >= 0;
         for (auto& c : COMMANDS) known |= a == c.name;
@@ -300,7 +313,7 @@ int main() {
     g_pad.buttons = 0; step(0.01f); CHECK(g_cmdCount == 1 && !trig("blinker_warn_toggle"), "danach kein ungewollter Kamerawechsel");
     menuTests();
     newLayoutTests();
-    cursorTests();
+    cursorTests(); damageTests();
     busInfoTests();
     // --- Robustheit
     g_playerPtr = nullptr; g_pad.lx = 1; step(0.01f); CHECK(g_active, "kein Fahrzeug: laeuft weiter");

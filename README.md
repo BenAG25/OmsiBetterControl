@@ -73,6 +73,11 @@ X oder Y gedrückt halten und mit dem Steuerkreuz bedienen: links/rechts wählt 
 
 Das Menü zeigt den echten Zustand des Busses. Was ein Bus nicht hat, wird ausgeblendet. Abschalten: `Schnellmenue=0` in der INI.
 
+## Strom plötzlich weg?
+
+OMSI zählt jeden Rempler zusammen. Irgendwann fallen Strom, Motor oder Getriebe aus, obwohl alle Schalter noch auf „An“ stehen. Blinker und Türen gehen dann nicht mehr.
+Die Mod meldet das und repariert den Bus: Taste **J** drücken, oder **Y** halten und **Reparieren** wählen (der Punkt erscheint nur bei einem Schaden).
+
 ## Einstellungen im Spiel
 
 Ansicht und Menü (die zwei kleinen Tasten in der Mitte) gleichzeitig drücken. Steuerkreuz wählt, A schaltet um, B schließt.

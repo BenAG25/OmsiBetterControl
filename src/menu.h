@@ -10,7 +10,7 @@ enum Icon {
     I_GEAR_D, I_GEAR_N, I_GEAR_R, I_PARK, I_HALT, I_WIPER, I_WIPER_INT, I_WIPER_OFF, I_ENGINE, I_ENGINE_OFF,
     I_BLINK_L, I_BLINK, I_BLINK_R, I_LOWBEAM, I_PARKLIGHT, I_LIGHT_OFF, I_HIGHBEAM, I_FOG, I_HAZARD, I_SPOT,
     I_BATTERY, I_TC, I_TC_OFF, I_KNEEL, I_LAMP1, I_LAMP2, I_DOOR1_OPEN, I_DOOR1_SHUT, I_DOOR2_OPEN, I_DOOR2_SHUT,
-    I_STROLLER, I_KEY, I_COUNT
+    I_STROLLER, I_KEY, I_REPAIR, I_COUNT
 };
 
 struct Req {                    // Bedingung "Variable liegt in [lo, hi]" und das Ereignis, das dorthin fuehrt
@@ -43,6 +43,9 @@ inline const Menu& driverMenu() {       // Taste Y
             {L"D", I_GEAR_D, false, {{"antrieb_getr_gangvorwahl", 1.5f, 99, "automatic_D"}}},
             {L"N", I_GEAR_N, false, {{"antrieb_getr_gangvorwahl", 0.5f, 1.5f, "automatic_N"}}},
             {L"R", I_GEAR_R, false, {{"antrieb_getr_gangvorwahl", -99, 0.5f, "automatic_R"}}}}},
+        {L"Unfallschaden", {                          // nur da, wenn wirklich etwas kaputt ist
+            {L"Reparieren", I_REPAIR, false, {{"schaden", -9, 0.5f, "reparieren"}}},
+            {L"Hoch = reparieren", I_REPAIR, true, {{"schaden", 0.5f, 9, "reparieren"}}}}},
         {L"Motor", {
             {L"An", I_ENGINE, false, {{"motor", 1.5f, 9, "motor_an"}}},
             {L"Z\u00FCndung", I_KEY, false, {{"motor", 0.5f, 1.5f, "motor_zuendung"}}},

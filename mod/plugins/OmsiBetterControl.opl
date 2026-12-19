@@ -4,7 +4,7 @@ OmsiBetterControl - Xbox-Controller fuer OMSI 2
 OmsiBetterControl.dll
 
 [varlist]
-34
+37
 cp_licht_standlicht_sw
 cp_schluessel_rot_mode
 bremse_halte
@@ -39,13 +39,16 @@ IBIS_RouteIndex
 IBIS_TerminusIndex
 cp_drucker_sw
 afr_fahrt
+elec_failure_general
+engine_failure_general
+antrieb_failure_general
 
 [systemvarlist]
 1
 Pause
 
 [triggers]
-61
+62
 door_haltewunsch
 door_haltewunsch_2
 bus_doorfront0
@@ -107,3 +110,4 @@ IBIS_setmode_route
 IBIS_setmode_ziel
 IBIS_Modul
 cp_drucker_toggle
+malfunction_reset

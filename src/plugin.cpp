@@ -85,7 +85,7 @@ struct Config {
     float camYaw = 120, camPitch = 75, camDz = 0.15f, camExp = 2.0f;
     bool camInvertY = false, steering = true, pedals = true, camera = true, buttons = true, menu = true, disableOmsiCtrl = true, optimal = true, hideCursor = true;
     std::string action[2][B_COUNT];
-    std::string keySelect = "U", keyTrip = "I";
+    std::string keySelect = "U", keyTrip = "I", keyRepair = "J";
 };
 
 struct Pad { bool connected = false; float lx = 0, rx = 0, ry = 0, lt = 0, rt = 0; WORD buttons = 0; };
@@ -114,6 +114,7 @@ static SteerState g_steer;
 static float g_camVX = 0, g_camVY = 0;
 static bool g_gasHeld = false, g_brakeHeld = false;
 static u8* g_lastVehicle = nullptr;
+static int g_damage = 0;
 static bool g_paused = false, g_active = false;
 static int g_blinkerGuess = 0;      // Ersatz, falls die Variable fehlt
 
@@ -206,6 +207,7 @@ static void loadConfig() {
             c.action[l][b] = iniStr(l ? "TastenMitAnsicht" : "Tasten", BUTTON_NAMES[b], DEFAULT_ACTIONS[l][b]);
     c.keySelect = iniStr("Tastatur", "Fahrplanauswahl", "U");
     c.keyTrip = iniStr("Tastatur", "AktuelleFahrt", "I");
+    c.keyRepair = iniStr("Tastatur", "Reparieren", "J");
     g_cfg = c;
 }
 
@@ -343,7 +345,7 @@ static u8* knowBus(u8* player) {
     u8* v = field<u8*>(player, V_PARENT);
     if (!v) v = player;
     if (v != g_lastVehicle) {
-        g_lastVehicle = v; g_steer = SteerState(); g_gasHeld = g_brakeHeld = false; g_doors = DoorState(); g_engine = EngineState(); g_blinkerGuess = 0;
+        g_lastVehicle = v; g_steer = SteerState(); g_gasHeld = g_brakeHeld = false; g_doors = DoorState(); g_engine = EngineState(); g_blinkerGuess = 0; g_damage = 0;
         logf("Spielerfahrzeug erkannt");
         u8* type = field<u8*>(v, V_TYPE);
         const char* path = type ? field<const char*>(type, T_PATH) : nullptr;      // "vehicles\...\x.bus", ab OMSI-Ordner
@@ -427,13 +429,30 @@ static void pulse(const std::string& action) {
 
 static float speedKmh() { return g_lastVehicle ? std::fabs(field<float>(g_lastVehicle, V_SPEED)) * 3.6f : 0; }
 
+// Unfallschaden: OMSI zaehlt jeden Rempler zusammen, ab einer zufaelligen Grenze faellt der Strom aus. Alle Schalter stehen dann weiter auf An.
+enum { DAMAGE_ENGINE = 1, DAMAGE_ELEC = 2 };
+static int damage() {
+    float v; int d = 0;
+    if (!g_doors.bus.has("malfunction_reset")) return 0;          // dieser Bus laesst sich nicht reparieren
+    if (busVar("elec_failure_general", v) && v > 0.5f) d |= DAMAGE_ELEC;
+    if (busVar("engine_failure_general", v) && v > 0.5f) d |= DAMAGE_ENGINE;
+    if (busVar("antrieb_failure_general", v) && v > 0.5f) d |= DAMAGE_ENGINE;
+    return d;
+}
+static void repair() {                      // dasselbe Ereignis wie bei der Reparatur in OMSI
+    int t = triggerIndex("malfunction_reset");
+    if (t >= 0) g_pulse[t] = 3;
+}
+
 struct Host : MenuHost {
     bool var(const char* n, float& v) override {
         if (!strcmp(n, "motor")) { v = (float)(g_engine.goal >= 0 ? g_engine.goal : engineNow(*this, g_doors.bus)); return v >= 0; }
         if (!strcmp(n, "licht")) return busVar("cp_licht_standlicht_sw", v) || (!g_doors.bus.keyStart && busVar("cp_schluessel_rot", v));
+        if (!strcmp(n, "schaden")) return (v = (float)damage()) > 0;
         return busVar(n, v);
     }
     void trigger(const char* n) override {
+        if (!strcmp(n, "reparieren")) { repair(); return; }
         if (doorAction(*this, g_doors, n, speedKmh()) || engineAction(g_engine, n)) return;
         int t = triggerIndex(n);
         if (t >= 0) g_pulse[t] = 3;
@@ -445,6 +464,21 @@ static Host g_host;
 
 #include "timetable.h"
 #include "ttwindow.h"
+
+static void damageStep() {
+    static std::wstring text;                   // bleibt stehen, solange der Hinweis gezeigt wird
+    int d = damage();
+    if (d & ~g_damage) {
+        text = d & DAMAGE_ELEC ? L"Unfallschaden: Strom ausgefallen." : L"Unfallschaden an Motor oder Getriebe.";
+        if (ui::g_keyRepair.vk) text += L" Taste " + ibis::wide(g_cfg.keyRepair) + L" repariert ihn";
+        else text += L" Y halten, dann Reparieren";
+        ui::hint(text.c_str(), 12);
+        logf("Unfallschaden:%s%s", d & DAMAGE_ELEC ? " Strom" : "", d & DAMAGE_ENGINE ? " Motor/Getriebe" : "");
+    }
+    if (g_damage && !d) { ui::hint(L"Bus repariert"); logf("Bus repariert"); }
+    g_damage = d;
+    if (ui::g_wantRepair) { ui::g_wantRepair = false; if (d) repair(); else ui::hint(L"Kein Unfallschaden am Bus", 3); }
+}
 
 static int press(const std::string& a) {        // Rueckgabe: zu haltendes Ereignis oder -1
     if (a == "fahrplan_auswahl") { ui::g_wantSelect = true; return -1; }
@@ -674,7 +708,9 @@ static void step(float dt) {
     if (v && !g_paused) knowBus(v);
     ui::g_keySelect = ui::parseKey(g_cfg.keySelect);
     ui::g_keyTrip = ui::parseKey(g_cfg.keyTrip);
+    ui::g_keyRepair = ui::parseKey(g_cfg.keyRepair);
     ui::keyboard(v && !g_paused);
+    if (v && !g_paused) damageStep();
     if (!g_paused || !v) ui::step(v, g_host, dt);
     if (!v) g_lastVehicle = nullptr;
     if (g_pad.connected) {
@@ -728,7 +764,7 @@ void __stdcall PluginStart(void*) {
     }
     QueryPerformanceFrequency(&g_freq); QueryPerformanceCounter(&g_last);
     g_active = versionOk();
-    logf("OmsiBetterControl 2.0.2 gestartet, %d Ereignisse, XInput %s", (int)g_triggers.size(), g_xinput ? "ok" : "FEHLT");
+    logf("OmsiBetterControl 2.0.3 gestartet, %d Ereignisse, XInput %s", (int)g_triggers.size(), g_xinput ? "ok" : "FEHLT");
     logf(g_active ? "OMSI-Version passt (2.3.004)" : "Diese OMSI-Version wird nicht unterstuetzt (noetig: 2.3.004) - Plugin bleibt inaktiv");
     if (g_active) installOverlay();
 }

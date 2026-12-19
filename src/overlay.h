@@ -150,6 +150,7 @@ static void drawIcon(Pic& p, Icon i) {
     case I_DOOR1_SHUT: door(p, L"1", false); break;
     case I_DOOR2_OPEN: door(p, L"2", true); break;
     case I_DOOR2_SHUT: door(p, L"2", false); break;
+    case I_REPAIR: p.arc(12, 30, 30, 17, 17, 80, 290); p.line(15, {{43, 43}, {84, 84}}); break;
     case I_STROLLER: p.arc(5.5f, 50, 46, 32, 30, 0, 180); p.line(5.5f, {{18, 46}, {82, 46}, {90, 24}, {98, 24}}); p.g.FillPie(&p.white, 18.f, 14.f, 64.f, 64.f, 180.f, 90.f);
         p.arc(5, 34, 85, 7, 7, 0, 360); p.arc(5, 66, 85, 7, 7, 0, 360); break;
     default: break;

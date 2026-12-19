@@ -441,16 +441,17 @@ static Hotkey parseKey(std::string s) {            // "U", "F10", "Strg+F"
     else if (s.size() > 1 && s[0] == 'F' && atoi(s.c_str() + 1) >= 1 && atoi(s.c_str() + 1) <= 12) k.vk = VK_F1 + atoi(s.c_str() + 1) - 1;
     return k;
 }
-static Hotkey g_keySelect, g_keyTrip;
+static Hotkey g_keySelect, g_keyTrip, g_keyRepair;
+static bool g_wantRepair = false;
 static void keyboard(bool inBus) {
     if (g_closing && !closeKeyHeld()) { HWND d = g_closing; g_closing = nullptr; if (d == g_select || d == g_trip) DestroyWindow(d); }
-    static bool was[2] = {};
+    static bool was[3] = {};
     DWORD pid = 0;
     HWND front = GetForegroundWindow();
     if (front) GetWindowThreadProcessId(front, &pid);
     bool ours = pid == GetCurrentProcessId() || g_keyDown != realKey;
-    for (int i = 0; i < 2; i++) {
-        const Hotkey& k = i ? g_keyTrip : g_keySelect;
+    for (int i = 0; i < 3; i++) {
+        const Hotkey& k = i == 2 ? g_keyRepair : i ? g_keyTrip : g_keySelect;
         bool down = k.vk && ours && g_keyDown(k.vk) && g_keyDown(VK_CONTROL) == k.ctrl && g_keyDown(VK_SHIFT) == k.shift && g_keyDown(VK_MENU) == k.alt;
         bool hit = down && !was[i];
         was[i] = down;
@@ -458,6 +459,7 @@ static void keyboard(bool inBus) {
         wchar_t cls[64] = L"";
         if (HWND f = GetFocus()) GetClassNameW(f, cls, 64);
         if (wcsstr(cls, L"Edit") || wcsstr(cls, L"Memo")) continue;     // in OMSI wird gerade Text eingegeben
+        if (i == 2) { g_wantRepair = true; continue; }
         if (i == 0) { if (g_select) DestroyWindow(g_select); else g_wantSelect = true; }
         else if (!g_trip) g_wantTrip = true;
         else if (active() == g_trip) { if (HWND o = GetWindow(g_trip, GW_OWNER)) SetForegroundWindow(o); }
