@@ -15,12 +15,26 @@ Im Spiel ist nichts einzustellen. Solange der Controller verbunden ist, schaltet
 | RT / LT | Gas / Bremse, stufenlos |
 | Rechter Stick | Kamera |
 | R3 / L3 | Blick zurücksetzen / Hupe |
-| A / B / X | Tür 1 / Tür 2 / hintere Türen |
-| Y | Feststellbremse |
+| A / B | Tür 1 / Tür 2 |
+| **X halten** | Schnellmenü Fahrer (siehe unten), kurz antippen: Haltestellenbremse |
+| **Y halten** | Schnellmenü Fahrgäste, kurz antippen: Feststellbremse |
 | LB / RB | Blinker links / rechts, nochmal drücken = aus |
 | Steuerkreuz hoch / links / runter / rechts | D / N / R / Scheinwerfer |
 | Menü | Motor starten (halten) |
 | Ansicht | Kameraansicht wechseln |
+
+## Schnellmenü
+
+![Schnellmenü](docs/schnellmenue.png)
+
+X oder Y gedrückt halten und mit dem Steuerkreuz bedienen: links/rechts wählt die Funktion, hoch/runter schaltet sofort um. Loslassen schließt das Menü. Lenken, Gas und Bremse gehen dabei weiter.
+
+- **X:** Batterie, Fahrerlicht, Scheibenwischer, Feststellbremse, **Gangwahlschalter** (Start), Motor, Blinker, Licht, Fernlicht, Warnblinker, Nebelschlussleuchte, Traktionskontrolle
+- **Y:** Kneeling, Innenlicht oben und unten, **Haltestellenbremse** (Start), Tür 1, Tür 2, Kinderwagen
+
+Das Menü zeigt den echten Zustand des Busses. Was ein Bus nicht hat, wird ausgeblendet. Abschalten: `Schnellmenue=0` in der INI.
+
+## Zweite Tastenebene
 
 **Ansicht halten** und dazu:
 

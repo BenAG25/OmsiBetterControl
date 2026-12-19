@@ -4,15 +4,35 @@ OmsiBetterControl - Xbox-Controller fuer OMSI 2
 OmsiBetterControl.dll
 
 [varlist]
-1
+21
+engine_n
+antrieb_getr_gangvorwahl
+bremse_feststell
+bremse_halte_sw
+cp_ASR_off
+cp_fahrerlicht_sw
+cp_kneeling_sw
+cp_licht_oberdeck_sw
+cp_licht_unterdeck_sw
+cp_schluessel_rot
+cp_taster_nebelschluss_target
+cp_wischer_einaus_sw
+cp_wischer_intervall_sw
+doorTarget_0
+doorTarget_1
+door_handsteuerung
+elec_busbar_main_sw
+engine_on
 lights_sw_blinker
+lights_sw_fern
+lights_sw_warnblinker
 
 [systemvarlist]
 1
 Pause
 
 [triggers]
-42
+43
 bus_doorfront0
 bus_doorfront1
 bus_dooraft
@@ -55,3 +75,4 @@ kw_s_plus
 kw_s_minus
 kw_s_N
 kw_s_R
+cp_schalter_ASR_off_toggle

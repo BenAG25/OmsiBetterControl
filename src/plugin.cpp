@@ -1,5 +1,4 @@
 // OmsiBetterControl - Xbox-Controller-Plugin fuer OMSI 2 (Version 2.3.004, 32 Bit)
-#define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
 #include <xinput.h>
@@ -8,7 +7,10 @@
 #include <cstring>
 #include <string>
 #include <vector>
+#include <map>
 #include "steering.h"
+#include "menu.h"
+#include "overlay.h"
 
 typedef unsigned char u8;
 
@@ -28,6 +30,7 @@ enum : uintptr_t {
     G_PROGMAN = 0x862F28,
     F_PLAYER_VEHICLE = 0x74A43C, // liefert das Spielerfahrzeug
     F_GAME_COMMAND = 0x706354,   // fuehrt Ansichts-Befehle aus
+    F_END_SCENE_CALL = 0x6FA82B, // "call device->EndScene" am Ende des fertigen 3D-Bildes
 };
 enum : size_t {
     V_SPEED = 0x1D4, V_AMPLIFY = 0x5D4, V_GAS_HELD = 0x5D5, V_CENTERING = 0x5D6,
@@ -69,7 +72,7 @@ struct Config {
     SteerConfig steer;
     float gasDz = 0.03f, gasExp = 1.3f, brakeDz = 0.03f, brakeExp = 1.5f;
     float camYaw = 120, camPitch = 75, camDz = 0.15f, camExp = 2.0f;
-    bool camInvertY = false, steering = true, pedals = true, camera = true, buttons = true, disableOmsiCtrl = true;
+    bool camInvertY = false, steering = true, pedals = true, camera = true, buttons = true, menu = true, disableOmsiCtrl = true;
     std::string action[2][B_COUNT];
 };
 
@@ -82,15 +85,24 @@ static float g_camVX = 0, g_camVY = 0;
 static bool g_gasHeld = false, g_brakeHeld = false;
 static u8* g_lastVehicle = nullptr;
 static bool g_paused = false, g_active = false;
-static float g_blinker = -1;        // lights_sw_blinker, -1 = Bus kennt die Variable nicht
 static int g_blinkerGuess = 0;      // Ersatz, falls die Variable fehlt
 
 static std::vector<std::string> g_triggers;   // Reihenfolge wie in der .opl
 static std::vector<int> g_pulse;              // Restframes eines kurzen Tastendrucks
 static std::vector<u8> g_held;
+static std::vector<u8> g_menuHeld;            // vom Menue gehalten (z. B. Anlasser)
+static std::vector<std::string> g_varNames;   // Reihenfolge wie in der .opl
+static std::vector<float> g_varNew, g_varValue;   // NAN = der aktuelle Bus hat die Variable nicht
 static WORD g_prevButtons = 0;
 static int g_latched[B_COUNT];                // gehaltenes Ereignis pro Taste, -1 = keins
 static bool g_backUsed = false;
+static MenuState g_menu;
+static int g_menuButton = -1;                 // X oder Y, solange gehalten
+static float g_menuTime = 0;
+static bool g_menuUsed = false;
+static CRITICAL_SECTION g_viewLock;           // Zeichnen kann in einem anderen Thread laufen
+static MenuView g_view;
+static bool g_overlayOk = true, g_overlayLogged = false;
 
 static std::string g_dir;
 static FILETIME g_iniTime = {};
@@ -155,6 +167,7 @@ static void loadConfig() {
     c.pedals = iniBool("Allgemein", "Pedale", true);
     c.camera = iniBool("Allgemein", "Kamera", true);
     c.buttons = iniBool("Allgemein", "Tasten", true);
+    c.menu = iniBool("Allgemein", "Schnellmenue", true);
     c.disableOmsiCtrl = iniBool("Allgemein", "OmsiControllerAbschalten", true);
     for (int l = 0; l < 2; l++)
         for (int b = 0; b < B_COUNT; b++)
@@ -168,22 +181,36 @@ static FILETIME iniTime() {
     return d.ftLastWriteTime;
 }
 
-static void loadTriggers() {
-    g_triggers.clear();
+static std::vector<std::string> oplSection(const char* section) {
+    std::vector<std::string> r;
     FILE* f = nullptr;
-    if (!fopen_s(&f, (g_dir + "OmsiBetterControl.opl").c_str(), "r") && f) {
-        char line[256];
-        int left = -2;                      // -2: suche Abschnitt, -1: Anzahl folgt
-        while (left != 0 && fgets(line, sizeof line, f)) {
-            line[strcspn(line, "\r\n")] = 0;
-            if (left == -2) { if (!strcmp(line, "[triggers]")) left = -1; }
-            else if (left == -1) left = atoi(line);
-            else { g_triggers.push_back(line); left--; }
-        }
-        fclose(f);
+    if (fopen_s(&f, (g_dir + "OmsiBetterControl.opl").c_str(), "r") || !f) return r;
+    char line[256];
+    int left = -2;                              // -2: suche Abschnitt, -1: Anzahl folgt
+    while (left != 0 && fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        if (left == -2) { if (!strcmp(line, section)) left = -1; }
+        else if (left == -1) left = atoi(line);
+        else { r.push_back(line); left--; }
     }
+    fclose(f);
+    return r;
+}
+
+static void loadTriggers() {
+    g_triggers = oplSection("[triggers]");
+    g_varNames = oplSection("[varlist]");
     g_pulse.assign(g_triggers.size(), 0);
     g_held.assign(g_triggers.size(), 0);
+    g_menuHeld.assign(g_triggers.size(), 0);
+    g_varNew.assign(g_varNames.size(), NAN);
+    g_varValue = g_varNew;
+}
+
+static bool busVar(const char* name, float& v) {
+    for (size_t i = 0; i < g_varNames.size(); i++)
+        if (g_varNames[i] == name) { v = g_varValue[i]; return v == v; }
+    return false;
 }
 
 static int triggerIndex(const std::string& n) {
@@ -343,7 +370,8 @@ static int press(const std::string& a) {        // Rueckgabe: zu haltendes Ereig
     if (a.empty() || gameCommand(a)) return -1;
     int side = a == "blinker_links" ? 1 : a == "blinker_rechts" ? 2 : 0;
     if (side) {                                 // gleiche Seite nochmal = Blinker aus
-        int cur = g_blinker >= 0 ? (int)(g_blinker + 0.5f) : g_blinkerGuess;
+        float b;
+        int cur = busVar("lights_sw_blinker", b) ? (int)(b + 0.5f) : g_blinkerGuess;
         bool off = cur == side;
         g_blinkerGuess = off ? 0 : side;
         int t = triggerIndex(off ? "blinker_off" : side == 1 ? "blinker_left_set" : "blinker_right_set");
@@ -355,15 +383,54 @@ static int press(const std::string& a) {        // Rueckgabe: zu haltendes Ereig
     return t;
 }
 
-static void buttons() {
+static void pulse(const std::string& action) {
+    int t = press(action);
+    if (t >= 0) g_pulse[t] = 3;
+}
+
+struct Host : MenuHost {
+    bool var(const char* n, float& v) override { return busVar(n, v); }
+    void trigger(const char* n) override { int t = triggerIndex(n); if (t >= 0) g_pulse[t] = 3; }
+    void hold(const char* n) override { int t = triggerIndex(n); if (t >= 0) g_menuHeld[t] = 1; }
+};
+static Host g_host;
+
+static void buttons(bool inBus, float dt) {
     WORD now = g_cfg.buttons ? g_pad.buttons : 0, down = now & ~g_prevButtons, up = ~now & g_prevButtons;
     g_prevButtons = now;
     for (int& p : g_pulse) if (p > 0) p--;
     const WORD back = BUTTON_MASK[B_BACK];
     if (down & back) g_backUsed = false;
+
+    // X/Y gehalten: Schnellmenue. Kurz angetippt: normale Tastenfunktion beim Loslassen.
+    if (g_menuButton >= 0) {
+        g_menuTime += dt;
+        if (!(now & BUTTON_MASK[g_menuButton])) {
+            if (!g_menuUsed && g_menuTime < 0.25f && g_pad.connected) pulse(g_cfg.action[0][g_menuButton]);
+            g_menuButton = -1;
+            g_menu.open = false;
+        }
+    }
+    if (g_cfg.menu && inBus && g_menuButton < 0 && !(now & back) && (down & (BUTTON_MASK[B_X] | BUTTON_MASK[B_Y]))) {
+        g_menuButton = down & BUTTON_MASK[B_X] ? B_X : B_Y;
+        g_menuTime = 0;
+        g_menuUsed = false;
+        menuOpen(g_host, g_menu, g_menuButton == B_X ? driverMenu() : passengerMenu());
+    }
+    int dx = 0, dy = 0, heldX = 0;
+    const WORD dpad = 0x0F;
+    if (g_menuButton >= 0) {
+        auto is = [](WORD w, Button b) { return (w & BUTTON_MASK[b]) ? 1 : 0; };
+        dx = is(down, B_RIGHT) - is(down, B_LEFT);
+        dy = is(down, B_DOWN) - is(down, B_UP);
+        heldX = is(now, B_RIGHT) - is(now, B_LEFT);
+        if (down & dpad) g_menuUsed = true;
+    }
+
     for (int b = 0; b < B_COUNT; b++) {
         if (b == B_BACK) continue;
-        if (down & BUTTON_MASK[b]) {
+        bool forMenu = g_menuButton >= 0 && (b == g_menuButton || (BUTTON_MASK[b] & dpad));
+        if ((down & BUTTON_MASK[b]) && !forMenu) {
             bool shift = (now & back) != 0;
             if (shift) g_backUsed = true;
             g_latched[b] = press(g_cfg.action[shift][b]);
@@ -371,18 +438,81 @@ static void buttons() {
         if (up & BUTTON_MASK[b]) g_latched[b] = -1;
     }
     // Ansicht-Taste: kurz gedrueckt = eigene Funktion, gehalten = zweite Ebene
-    if ((up & back) && !g_backUsed && g_cfg.buttons && g_pad.connected) {
-        int t = press(g_cfg.action[0][B_BACK]);
-        if (t >= 0) g_pulse[t] = 3;
-    }
+    if ((up & back) && !g_backUsed && g_cfg.buttons && g_pad.connected) pulse(g_cfg.action[0][B_BACK]);
+
     for (u8& h : g_held) h = 0;
     for (int t : g_latched) if (t >= 0 && t < (int)g_held.size()) g_held[t] = 1;
+
+    for (u8& h : g_menuHeld) h = 0;
+    MenuView view;
+    menuStep(g_host, g_menu, dx, dy, heldX, dt, view);
+    EnterCriticalSection(&g_viewLock);
+    std::swap(g_view, view);
+    LeaveCriticalSection(&g_viewLock);
+}
+
+// ---------------------------------------------------------------- Anzeige im Spielbild
+static void drawView(IDirect3DDevice9* dev) {
+    static MenuView view;
+    EnterCriticalSection(&g_viewLock);
+    view = g_view;
+    LeaveCriticalSection(&g_viewLock);
+    if (view.alpha <= 0) return;
+    overlay::render(dev, view);
+    if (!g_overlayLogged) {
+        g_overlayLogged = true;
+        D3DVIEWPORT9 vp = {};
+        dev->GetViewport(&vp);
+        logf("Schnellmenue gezeichnet (%lu x %lu)", vp.Width, vp.Height);
+    }
+}
+static int onDrawCrash(DWORD code) {
+    g_overlayOk = false;
+    logf("Fehler beim Zeichnen 0x%08lX - Anzeige abgeschaltet", code);
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+static void safeDraw(IDirect3DDevice9* dev) {
+    __try { drawView(dev); } __except (onDrawCrash(GetExceptionCode())) {}
+}
+// Ersetzt den EndScene-Aufruf des fertigen Bildes
+static HRESULT __stdcall endSceneHook(IDirect3DDevice9* dev) {
+    if (g_active && g_overlayOk) {
+        unsigned short old, quiet = 0x027F;     // Delphi laesst FPU-Ausnahmen zu, GDI+ vertraegt das nicht
+        __asm { fnstcw old }
+        __asm { fldcw quiet }
+        safeDraw(dev);
+        __asm { fnclex }
+        __asm { fldcw old }
+    }
+    return dev->EndScene();
+}
+
+static const u8 END_SCENE_BYTES[6] = {0xFF, 0x90, 0xA8, 0x00, 0x00, 0x00};
+static bool patchCode(const u8* bytes) {
+    u8* p = &mem<u8>(F_END_SCENE_CALL);
+    DWORD old;
+    if (!VirtualProtect(p, 6, PAGE_EXECUTE_READWRITE, &old)) return false;
+    memcpy(p, bytes, 6);
+    VirtualProtect(p, 6, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), p, 6);
+    return true;
+}
+static bool g_patched = false;
+static void installOverlay() {
+    u8* p = &mem<u8>(F_END_SCENE_CALL);
+    if (memcmp(p, END_SCENE_BYTES, 6)) { logf("Anzeige nicht moeglich: Programmstelle ist veraendert"); return; }
+    u8 call[6] = {0xE8, 0, 0, 0, 0, 0x90};
+    *(int*)(call + 1) = (int)((u8*)&endSceneHook - (p + 5));
+    g_patched = patchCode(call);
+    logf(g_patched ? "Anzeige bereit" : "Anzeige nicht moeglich: kein Zugriff");
 }
 
 // ---------------------------------------------------------------- Ablauf pro Bild
 static void step(float dt) {
     u8* v = playerVehicle();
-    buttons();
+    g_varValue = g_varNew;                       // Werte des letzten Bildes uebernehmen
+    std::fill(g_varNew.begin(), g_varNew.end(), NAN);
+    buttons(v != nullptr && !g_paused, dt);
     if (!v) g_lastVehicle = nullptr;
     if (g_pad.connected) {
         if (v && !g_paused) drive(v, dt);
@@ -390,7 +520,6 @@ static void step(float dt) {
     } else if (v && g_lastVehicle && (g_gasHeld || g_brakeHeld)) {
         drive(v, dt);                            // Verbindung verloren: Pedale loslassen
     }
-    g_blinker = -1;                              // wird gleich von AccessVariable neu gesetzt
 }
 
 static int onCrash(DWORD code) {
@@ -420,6 +549,7 @@ static void frame() {
 extern "C" {
 void __stdcall PluginStart(void*) {
     DeleteFileA((g_dir + "OmsiBetterControl.log").c_str());
+    InitializeCriticalSection(&g_viewLock);
     for (int& l : g_latched) l = -1;
     loadConfig(); g_iniTime = iniTime();
     loadTriggers();
@@ -429,10 +559,15 @@ void __stdcall PluginStart(void*) {
     }
     QueryPerformanceFrequency(&g_freq); QueryPerformanceCounter(&g_last);
     g_active = versionOk();
-    logf("OmsiBetterControl 1.1 gestartet, %d Ereignisse, XInput %s", (int)g_triggers.size(), g_xinput ? "ok" : "FEHLT");
+    logf("OmsiBetterControl 1.2 gestartet, %d Ereignisse, XInput %s", (int)g_triggers.size(), g_xinput ? "ok" : "FEHLT");
     logf(g_active ? "OMSI-Version passt (2.3.004)" : "Diese OMSI-Version wird nicht unterstuetzt (noetig: 2.3.004) - Plugin bleibt inaktiv");
+    if (g_active) installOverlay();
 }
-void __stdcall PluginFinalize() { g_active = false; logf("Beendet"); }
+void __stdcall PluginFinalize() {
+    g_active = false;
+    if (g_patched) g_patched = !patchCode(END_SCENE_BYTES);
+    logf("Beendet");
+}
 
 void __stdcall AccessSystemVariable(unsigned short i, float* value, u8* write) {
     *write = 0;
@@ -440,11 +575,11 @@ void __stdcall AccessSystemVariable(unsigned short i, float* value, u8* write) {
 }
 void __stdcall AccessVariable(unsigned short i, float* value, u8* write) {
     *write = 0;
-    if (i == 0) g_blinker = *value;
+    if (i < g_varNew.size()) g_varNew[i] = *value;
 }
 void __stdcall AccessStringVariable(unsigned short, wchar_t*, u8* write) { *write = 0; }
 void __stdcall AccessTrigger(unsigned short i, u8* active) {
-    *active = g_active && i < g_held.size() && (g_held[i] || g_pulse[i] > 0);
+    *active = g_active && i < g_held.size() && (g_held[i] || g_menuHeld[i] || g_pulse[i] > 0);
 }
 }
 
