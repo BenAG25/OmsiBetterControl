@@ -24,10 +24,13 @@ Im Spiel ist nichts einzustellen. Solange der Controller verbunden ist, schaltet
 | **X halten** | Schnellmenü Fahrer, kurz antippen: Haltestellenbremse |
 | **Y halten** | Schnellmenü Fahrgäste, kurz antippen: Feststellbremse |
 | **Ansicht + Menü zusammen** | Einstellungen |
-| A, B, Ansicht, Menü | frei |
+| B | Feststellbremse an / aus |
+| A, Ansicht, Menü | frei |
 
-Zum Öffnen der Türen zieht die Mod die Haltestellenbremse selbst an und löst sie wieder, wenn alle Türen zu sind.
-Während der Fahrt bleiben die Türen zu. Hintere Türen schließen mit etwa 3 Sekunden Verzögerung, wie im Bus vorgesehen.
+Die Türen laufen automatisch: Die Mod zieht zum Öffnen die Haltestellenbremse an und löst sie, wenn alle Türen zu sind.
+Drückst du beim Ausrollen (unter 15 km/h), öffnet die Tür, sobald der Bus steht. Hintere Türen schließen bei manchen Bussen
+mit etwa 3 Sekunden Verzögerung, wie im Bus vorgesehen. Hat der Bus keinen Strom, erscheint ein Hinweis.
+Wie die Türen geschaltet werden, liest die Mod aus den Dateien des Busses. Geprüft mit dem MAN NL/NG und dem Setra aus dem Add-on Thüringer Wald.
 
 Solange du den Controller benutzt, ist der Mauszeiger ausgeblendet. Sobald du die Maus bewegst, ist er wieder da.
 

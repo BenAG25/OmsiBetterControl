@@ -84,6 +84,7 @@ struct SettingRow { const wchar_t* name; const wchar_t* info; bool on; };
 struct MenuView {
     float alpha = 0; std::vector<MenuTile> tiles; const wchar_t* name = L""; const wchar_t* value = L"";
     std::vector<SettingRow> rows; int row = 0;      // Einstellungsmenue, leer = zu
+    const wchar_t* hint = L"";                      // kurzer Hinweis oben im Bild
 };
 
 struct MenuHost {                                   // Verbindung zum Spiel

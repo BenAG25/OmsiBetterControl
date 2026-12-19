@@ -277,7 +277,7 @@ static void settingsPanel(const MenuView& view, const D3DVIEWPORT9& vp, float un
 
 static void render(IDirect3DDevice9* dev, const MenuView& view) {
     bool quick = view.alpha > 0 && !view.tiles.empty();
-    if (!quick && view.rows.empty()) return;
+    if (!quick && view.rows.empty() && !*view.hint) return;
     D3DVIEWPORT9 vp;
     if (FAILED(dev->GetViewport(&vp)) || vp.Height < 200) return;
     float unit = std::floor(vp.Height * 0.0816f), big = std::floor(unit * 1.31f);
@@ -308,6 +308,12 @@ static void render(IDirect3DDevice9* dev, const MenuView& view) {
         SolidBrush b(Color(255, 255, 255, 255)); g.FillPath(&b, &p);
     });
 
+    if (*view.hint) {
+        const Tex& t = textTex(view.hint, unit * 0.24f);
+        float w = t.w + unit * 0.6f, h = std::floor(unit * 0.55f), x = std::floor(vp.X + (vp.Width - w) / 2), y = std::floor(vp.Y + vp.Height * 0.12f);
+        quad(nullptr, x, y, w, h, argb(0.8f, 0x11161C), argb(0.8f, 0x11161C));
+        write(view.hint, unit * 0.24f, x + unit * 0.3f, y + h / 2, 1);
+    }
     if (!view.rows.empty()) settingsPanel(view, vp, unit);
     if (quick) {
     float cx = vp.X + vp.Width / 2.f, cy = vp.Y + vp.Height * 0.484f, pitch = unit * 1.06f, extra = (big - unit) / 2;

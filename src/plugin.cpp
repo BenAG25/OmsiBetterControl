@@ -37,7 +37,7 @@ enum : uintptr_t {
 enum : size_t {
     V_SPEED = 0x1D4, V_AMPLIFY = 0x5D4, V_GAS_HELD = 0x5D5, V_CENTERING = 0x5D6,
     V_THROTTLE = 0x5DC, V_BRAKE = 0x5E0, V_AI = 0x624, V_TYPE = 0x710,
-    V_CURVATURE = 0x73C, V_PARENT = 0x8C0, T_MAXCURVATURE = 0x50C,
+    V_CURVATURE = 0x73C, V_PARENT = 0x8C0, T_MAXCURVATURE = 0x50C, T_PATH = 0x4,
     C_HDG = 0x1C, C_HGT = 0x20, C_HDG_NORM = 0x304,
 };
 
@@ -72,9 +72,9 @@ static const char* const DEFAULT_ACTIONS[2][B_COUNT] = {
      "kw_fernlicht_toggle", "kw_standlicht_toggle", "", "", "", "",
      "kw_wipermode_up", "cp_wischer_intervall_toggle", "view_interiorcam_minus", "view_interiorcam_plus"}};
 
-// Feste Belegung fuer "Optimale Xbox-Belegung"; A, B, Ansicht und Menue sind noch frei
+// Feste Belegung fuer "Optimale Xbox-Belegung"; A, Ansicht und Menue sind noch frei
 static const char* const OPTIMAL_ACTIONS[B_COUNT] = {
-    "", "", "bus_dooraft", "parking_brake_toggle", "blinker_links", "blinker_rechts", "", "", "horn", "kamera_innen_aussen",
+    "", "parking_brake_toggle", "bus_dooraft", "parking_brake_toggle", "blinker_links", "blinker_rechts", "", "", "horn", "kamera_innen_aussen",
     "tuer1", "tuer3", "tueren_alle", "tuer2"};
 
 struct Config {
@@ -89,7 +89,7 @@ struct Pad { bool connected = false; float lx = 0, rx = 0, ry = 0, lt = 0, rt = 
 
 struct Setting { const wchar_t* name; const wchar_t* info; const char* section; const char* key; bool Config::*value; };
 static const Setting SETTINGS[] = {
-    {L"Optimale Xbox-Belegung", L"Steuerkreuz: T\u00FCren, LB/RB: Blinker, R3: Kamera innen/au\u00DFen, L3: Hupe", "Allgemein", "OptimaleBelegung", &Config::optimal},
+    {L"Optimale Xbox-Belegung", L"Steuerkreuz: T\u00FCren, B: Feststellbremse, LB/RB: Blinker, R3: Kamera, L3: Hupe", "Allgemein", "OptimaleBelegung", &Config::optimal},
     {L"Schnellmen\u00FC", L"X halten: Fahrer, Y halten: Fahrg\u00E4ste", "Allgemein", "Schnellmenue", &Config::menu},
     {L"Lenkung", L"Linker Stick dreht das Lenkrad", "Allgemein", "Lenkung", &Config::steering},
     {L"Gas und Bremse", L"RT und LT", "Allgemein", "Pedale", &Config::pedals},
@@ -338,6 +338,12 @@ static void drive(u8* player, float dt) {
     if (v != g_lastVehicle) {
         g_lastVehicle = v; g_steer = SteerState(); g_gasHeld = g_brakeHeld = false; g_doors = DoorState(); g_blinkerGuess = 0;
         logf("Spielerfahrzeug erkannt");
+        u8* type = field<u8*>(v, V_TYPE);
+        const char* path = type ? field<const char*>(type, T_PATH) : nullptr;      // "vehicles\...\x.bus", ab OMSI-Ordner
+        if (path) {
+            BusInfo b = g_doors.bus = readBus(g_dir + "..\\" + path);
+            logf("%s: Tuertasten %s, 3. Tuer %s, Motor aus %s", path, b.combined ? "je Tuer" : "je Fluegel", b.third ? "ja" : "nein", b.shutdownKey ? "eigene Taste" : "ueber Starttaste");
+        }
     }
     if (field<u8>(v, V_AI)) return;             // KI faehrt
 
@@ -412,7 +418,7 @@ static float speedKmh() { return g_lastVehicle ? std::fabs(field<float>(g_lastVe
 struct Host : MenuHost {
     bool var(const char* n, float& v) override { return busVar(n, v); }
     void trigger(const char* n) override { if (!doorAction(*this, g_doors, n, speedKmh())) { int t = triggerIndex(n); if (t >= 0) g_pulse[t] = 3; } }
-    void hold(const char* n) override { int t = triggerIndex(n); if (t >= 0) g_menuHeld[t] = 1; }
+    void hold(const char* n) override { if (!g_doors.bus.shutdownKey && !strcmp(n, "kw_m_engineshutdown")) n = "kw_m_enginestart"; int t = triggerIndex(n); if (t >= 0) g_menuHeld[t] = 1; }
 };
 static Host g_host;
 
@@ -518,7 +524,8 @@ static void buttons(bool inBus, float dt) {
     for (u8& h : g_menuHeld) h = 0;
     MenuView view;
     menuStep(g_host, g_menu, dx, dy, heldX, dt, view);
-    if (inBus) doorStep(g_host, g_doors, dt);
+    if (inBus) doorStep(g_host, g_doors, dt, speedKmh());
+    if (inBus && g_doors.hintTime > 0) view.hint = g_doors.hint;
     if (g_settingsOpen) {
         for (const Setting& s : SETTINGS) view.rows.push_back({s.name, s.info, g_cfg.*s.value});
         view.row = g_settingsRow;
@@ -534,7 +541,7 @@ static void drawView(IDirect3DDevice9* dev) {
     EnterCriticalSection(&g_viewLock);
     view = g_view;
     LeaveCriticalSection(&g_viewLock);
-    if (view.alpha <= 0 && view.rows.empty()) return;
+    if (view.alpha <= 0 && view.rows.empty() && !*view.hint) return;
     overlay::render(dev, view);
     if (!g_overlayLogged) {
         g_overlayLogged = true;
@@ -674,7 +681,7 @@ void __stdcall PluginStart(void*) {
     }
     QueryPerformanceFrequency(&g_freq); QueryPerformanceCounter(&g_last);
     g_active = versionOk();
-    logf("OmsiBetterControl 1.3.1 gestartet, %d Ereignisse, XInput %s", (int)g_triggers.size(), g_xinput ? "ok" : "FEHLT");
+    logf("OmsiBetterControl 1.4 gestartet, %d Ereignisse, XInput %s", (int)g_triggers.size(), g_xinput ? "ok" : "FEHLT");
     logf(g_active ? "OMSI-Version passt (2.3.004)" : "Diese OMSI-Version wird nicht unterstuetzt (noetig: 2.3.004) - Plugin bleibt inaktiv");
     if (g_active) installOverlay();
 }

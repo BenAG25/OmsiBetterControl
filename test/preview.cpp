@@ -41,7 +41,7 @@ int wmain(int, wchar_t** a) {
         bad += !same || save(d, std::wstring(a[1]) + L"\\" + s.f);
     }
     {
-        MenuView v; v.row = 1;
+        MenuView v; v.row = 1; v.hint = L"T\u00FCr \u00F6ffnet, sobald der Bus steht";
         v.rows = {{L"Optimale Xbox-Belegung", L"", true}, {L"Schnellmen\u00FC", L"X halten: Fahrer, Y halten: Fahrg\u00E4ste", true}, {L"Lenkung", L"", true}, {L"Gas und Bremse", L"", true}, {L"Kamera", L"", true},
                   {L"Kamera hoch/runter tauschen", L"", false}, {L"Tasten", L"", true}, {L"OMSI-Controllersteuerung abschalten", L"", true}};
         d->BeginScene(); d->Clear(0, nullptr, D3DCLEAR_TARGET, 0xFF6C7480, 1, 0); overlay::render(d, v); d->EndScene();

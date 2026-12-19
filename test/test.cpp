@@ -18,14 +18,16 @@ static void jmp(uintptr_t a, void* to) { u8* p = &mem<u8>(a); p[0] = 0xE9; *(int
 // ---- nachgebauter Bus: Skriptverhalten der OMSI-Busse (siehe cockpit.osc, lights.osc, door.osc)
 static std::map<std::string, float> bus;
 static std::map<std::string, bool> busPrev;
+static bool noPower = false;
 static void rearDoor(bool request, const char* target, int i, float dt) {   // wie DoorMid_Open / DoorAftCalc
     static float open[2];
+    if (g_doors.bus.combined) return;              // Setra kennt keinen Tuerwunsch
     if (request && bus["bremse_halte"] > 0.5f && bus["bremse_halte_sw"] > 0.5f) { bus[target] = 1; open[i] = 0; }
     if ((open[i] += dt) > 3) bus[target] = 0;
 }
 static void busFrame(float dt = 0.01f) {
-    bool rearOpen = bus["doorTarget_23"] > 0 || bus["doorTarget_45"] > 0;
-    if (bus["bremse_halte_sw"] > 0.5f) { if (std::fabs(field<float>(veh, V_SPEED)) < 1) bus["bremse_halte"] = 1; }
+    bool rearOpen = !g_doors.bus.combined && (bus["doorTarget_23"] > 0 || bus["doorTarget_45"] > 0);
+    if (bus["bremse_halte_sw"] > 0.5f) { if (std::fabs(field<float>(veh, V_SPEED)) * 3.6f < 2 && !noPower) bus["bremse_halte"] = 1; }
     else if (!rearOpen) bus["bremse_halte"] = 0;
     step(dt);
     for (size_t i = 0; i < g_varNames.size(); i++) { auto it = bus.find(g_varNames[i]); u8 w; if (it != bus.end()) AccessVariable((unsigned short)i, &it->second, &w); }
@@ -36,7 +38,8 @@ static void busFrame(float dt = 0.01f) {
         bool press = on && !busPrev[n]; busPrev[n] = on != 0;
         auto tog = [&](const char* t, const char* v) { if (press && n == t) bus[v] = bus[v] > 0.5f ? 0.f : 1.f; };
         tog("parking_brake_toggle", "bremse_feststell"); tog("bus_dooraft", "bremse_halte_sw");
-        if (bus["bremse_halte"] > 0.5f) { tog("bus_doorfront0", "doorTarget_0"); tog("bus_doorfront1", "doorTarget_1"); }
+        if (g_doors.bus.combined) { tog("bus_doorfront0", "doorTarget_0"); tog("bus_doorfront0", "doorTarget_1"); tog("bus_doorfront1", "doorTarget_23"); }
+        else if (bus["bremse_halte"] > 0.5f) { tog("bus_doorfront0", "doorTarget_0"); tog("bus_doorfront1", "doorTarget_1"); }
         if (n == "door_haltewunsch") rearDoor(on != 0, "doorTarget_23", 0, dt);
         if (n == "door_haltewunsch_2") rearDoor(press, "doorTarget_45", 1, dt);
         tog("kw_wipermode_up", "cp_wischer_einaus_sw"); tog("cp_wischer_intervall_toggle", "cp_wischer_intervall_sw"); tog("cp_schalter_ASR_off_toggle", "cp_ASR_off");
@@ -61,6 +64,21 @@ static std::wstring shown() { return std::wstring(g_view.name) + L"=" + g_view.v
 static POINT fakeMouse = {100, 100};
 static BOOL WINAPI fakeCursorPos(LPPOINT p) { *p = fakeMouse; return TRUE; }
 static int cursorCount() { ShowCursor(TRUE); return ShowCursor(FALSE); }     // >= 0: sichtbar
+static void put(const std::string& f, const char* s) { FILE* h; fopen_s(&h, f.c_str(), "wb"); fputs(s, h); fclose(h); }
+static void busInfoTests() {
+    std::string d = g_dir + "t_";
+    put(d + "c1", "x\r\n[const]\r\ndoor_ManBackDoorFrontDoorCombined\r\n1\r\n"); put(d + "c0", "[const]\r\ndoor_ManBackDoorFrontDoorCombined\r\n0\r\n");
+    put(d + "s", "{trigger:kw_m_enginestart}\r\n{end}\r\n"); put(d + "s2", "{trigger:kw_m_enginestart}\r\n{trigger:kw_m_engineshutdown}\r\n");
+    put(d + "m2", "[animation]\r\ndoor_2\r\n"); put(d + "m3", "\tdoor_4 \r\n");
+    put(d + "setra.bus", "[model]\r\nt_m2\r\n[script]\r\n1\r\nt_s\r\n[constfile]\r\n2\r\nt_weg\r\nt_c1\r\n");
+    put(d + "gelenk.bus", "[model]\r\nt_m2\r\n[script]\r\n1\r\nt_s2\r\n[constfile]\r\n1\r\nt_c0\r\n[couple_back]\r\nt_hinten.bus\r\nfalse\r\n"); put(d + "hinten.bus", "[model]\r\nt_m3\r\n");
+    BusInfo a = readBus(d + "setra.bus"), b = readBus(d + "gelenk.bus"), c = readBus(d + "gibtsnicht.bus");
+    CHECK(a.combined && !a.third && !a.shutdownKey, "Busdatei: Setra erkannt"); CHECK(!b.combined && b.third && b.shutdownKey, "Busdatei: Gelenkbus erkannt"); CHECK(!c.combined && c.third && c.shutdownKey, "fehlende Datei: Standard");
+    for (const char* f : {"c1", "c0", "s", "s2", "m2", "m3", "setra.bus", "gelenk.bus", "hinten.bus"}) remove((d + f).c_str());
+    const std::string omsi = "C:\\Program Files (x86)\\Steam\\steamapps\\common\\OMSI 2\\vehicles\\";      // nur wenn OMSI da ist
+    for (const char* f : {"TH_Ueberlandbus\\S315UL_94_Automatik.bus", "TH_Ueberlandbus\\S317UL_Euro3.bus", "MAN_NL_NG\\MAN_EN92_main.bus", "MAN_NL_NG\\MAN_GN92_main.bus"}) if (!readLines(omsi + f).empty()) {
+        BusInfo i = readBus(omsi + f); bool th = f[0] == 'T'; CHECK(i.combined == th && i.third == !!strstr(f, "GN92") && i.shutdownKey == !th, "echter Bus %s (je Tuer %d, 3. Tuer %d, Motortaste %d)", f, i.combined, i.third, i.shutdownKey); }
+}
 static void cursorTests() {
     g_getCursorPos = fakeCursorPos; g_cfg.hideCursor = true; reset(0); g_pad.buttons = 0; wait(2.5f); int normal = cursorCount();
     CHECK(!g_cursorHidden, "Controller liegt nur da: Zeiger bleibt");
@@ -89,14 +107,34 @@ static void newLayoutTests() {
     tap(B_DOWN); wait(1); wait(5); CHECK(bus["doorTarget_23"] == 0 && bus["doorTarget_45"] == 1 && front(0), "runter: nur 3. Tuer auf und bleibt offen");
     tap(B_DOWN); wait(5); CHECK(bus["doorTarget_45"] == 0 && bus["bremse_halte"] == 0, "runter: 3. Tuer zu, Bremse los"); tap(B_RIGHT); wait(1); CHECK(bus["doorTarget_23"] == 1, "2. Tuer wieder auf");
     bus["bremse_halte_sw"] = 0; wait(5); CHECK(bus["doorTarget_23"] == 0 && !g_doors.rear[0], "Bremse von Hand geloest: hintere Tueren gehen zu");
-    bus["bremse_halte_sw"] = 1; wait(0.5f); tap(B_UP); wait(1.5f); tap(B_UP); wait(1.5f); CHECK(front(0) && bus["bremse_halte_sw"] == 1, "selbst angezogene Haltestellenbremse bleibt beim Schliessen an");
+    bus["bremse_halte_sw"] = 1; wait(0.5f); tap(B_UP); wait(1.5f); tap(B_UP); wait(1.5f); CHECK(front(0) && bus["bremse_halte_sw"] == 0, "auch eine von Hand angezogene Haltestellenbremse loest sich beim Schliessen");
     bus["bremse_halte_sw"] = 0; wait(1);
-    field<float>(veh, V_SPEED) = 5; tap(B_LEFT); wait(1); CHECK(front(0) && bus["bremse_halte_sw"] == 0, "waehrend der Fahrt bleiben die Tueren zu"); field<float>(veh, V_SPEED) = 0;
+    auto speed = [](float kmh) { field<float>(veh, V_SPEED) = kmh / 3.6f; };
+    speed(30); tap(B_LEFT); wait(1); CHECK(front(0) && bus["bremse_halte_sw"] == 0 && !wcscmp(g_view.hint, L"T\u00FCr: erst anhalten"), "waehrend der Fahrt bleiben die Tueren zu, mit Hinweis"); speed(0); wait(3); CHECK(front(0) && !*g_view.hint, "auch danach");
+    speed(10); tap(B_UP); wait(3); CHECK(front(0) && bus["bremse_halte_sw"] == 0 && *g_view.hint, "beim Ausrollen vorgemerkt"); speed(0); wait(1.5f); CHECK(front(1) && bus["bremse_halte"] == 1 && !*g_view.hint, "im Stand geht sie auf"); tap(B_UP); wait(1.5f); CHECK(front(0) && bus["bremse_halte"] == 0, "und wieder zu");
+    speed(10); tap(B_LEFT); wait(1); tap(B_LEFT); speed(0); wait(3); CHECK(front(0) && bus["doorTarget_23"] == 0 && bus["bremse_halte_sw"] == 0, "nochmal gedrueckt nimmt die Vormerkung zurueck");
+    speed(10); tap(B_LEFT); wait(11); speed(0); wait(3); CHECK(front(0) && bus["doorTarget_23"] == 0, "Vormerkung verfaellt nach 10 s");
+    bus["bremse_halte_sw"] = 1; wait(0.1f); bus["doorTarget_0"] = bus["doorTarget_1"] = 1; bus["bremse_halte_sw"] = 0; wait(0.5f); CHECK(bus["bremse_halte"] == 0, "Tuer offen, Bremse los"); tap(B_UP); wait(2); CHECK(front(0) && bus["bremse_halte_sw"] == 0, "schliessen geht trotzdem");
+    tap(B_LEFT); wait(1.5f); tap(B_RIGHT); tap(B_DOWN); tap(B_UP); wait(5); CHECK(front(0) && bus["doorTarget_23"] == 0 && bus["doorTarget_45"] == 0 && bus["bremse_halte"] == 0, "alle auf, dann schnell einzeln zu: Bremse los");
+    noPower = true; tap(B_UP); wait(3); CHECK(!wcscmp(g_view.hint, L"T\u00FCr geht nicht: Bus hat keinen Strom") && front(0) && bus["bremse_halte_sw"] == 0, "ohne Strom: Hinweis, Bremse zurueck"); noPower = false; wait(6); CHECK(front(0) && !*g_view.hint, "Hinweis verschwindet");
+    // --- kurzer MAN: dritte Tuer nur im Skript
+    g_doors.bus.third = false; tap(B_DOWN); wait(2); CHECK(bus["doorTarget_45"] == 0 && bus["bremse_halte_sw"] == 0, "ohne echte 3. Tuer macht runter nichts");
+    tap(B_LEFT); wait(2); CHECK(front(1) && bus["doorTarget_23"] == 1 && bus["doorTarget_45"] == 0, "alle = 1 und 2"); tap(B_RIGHT); wait(4); tap(B_UP); wait(2); CHECK(front(0) && bus["bremse_halte"] == 0, "einzeln zu: Bremse los"); g_doors.bus.third = true;
+    // --- Setra (Thueringer Wald): je Tuer eine Taste
+    g_doors.bus.combined = true;
+    tap(B_RIGHT); wait(6); CHECK(bus["doorTarget_23"] == 1 && front(0) && bus["bremse_halte_sw"] == 1, "Setra rechts: 2. Tuer auf und bleibt offen");
+    tap(B_UP); wait(1.5f); CHECK(front(1) && bus["doorTarget_23"] == 1, "Setra hoch: 1. Tuer dazu");
+    tap(B_RIGHT); wait(1.5f); CHECK(front(1) && bus["doorTarget_23"] == 0 && bus["bremse_halte_sw"] == 1, "Setra rechts: 2. zu, Bremse bleibt");
+    tap(B_UP); wait(1.5f); CHECK(front(0) && bus["bremse_halte_sw"] == 0, "Setra hoch: 1. zu, Bremse los");
+    tap(B_LEFT); wait(2); CHECK(front(1) && bus["doorTarget_23"] == 1, "Setra links: alle auf"); tap(B_LEFT); wait(2); CHECK(front(0) && bus["doorTarget_23"] == 0 && bus["bremse_halte_sw"] == 0, "Setra links: alle zu");
+    g_doors.bus.combined = false;
+    g_pad.buttons = BUTTON_MASK[B_B]; busFrame(); CHECK(busPrev["parking_brake_toggle"], "B: Feststellbremse"); letGo(); bus["bremse_feststell"] = 0;
+
     bus["lights_sw_blinker"] = 1; wait(0.1f); g_pad.buttons = BUTTON_MASK[B_LB]; busFrame(); CHECK(busPrev["blinker_off"] && !busPrev["blinker_left_set"], "LB bei linkem Blinker: aus"); letGo();
     g_pad.buttons = BUTTON_MASK[B_RB]; busFrame(); CHECK(busPrev["blinker_right_set"], "RB bei linkem Blinker: rechts"); letGo(); bus["lights_sw_blinker"] = 0;
     int mode = 0; mem<int*>(G_VIEW_MODE) = &mode; tap(B_R3); CHECK(std::string(g_cmdName) == "view_set_outside", "R3: von innen nach aussen"); mode = 2; tap(B_R3); CHECK(std::string(g_cmdName) == "view_set_driver", "R3: von aussen nach innen");
     g_pad.buttons = BUTTON_MASK[B_L3]; busFrame(); CHECK(busPrev["horn"], "L3: Hupe"); letGo();
-    g_cmdCount = 0; for (Button b : {B_A, B_B, B_BACK, B_START}) { g_pad.buttons = BUTTON_MASK[b]; wait(0.1f); bool any = false; for (auto& p : busPrev) any |= p.second; CHECK(!any && !g_cmdCount, "%s ist frei", BUTTON_NAMES[b]); letGo(); }
+    g_cmdCount = 0; for (Button b : {B_A, B_BACK, B_START}) { g_pad.buttons = BUTTON_MASK[b]; wait(0.1f); bool any = false; for (auto& p : busPrev) any |= p.second; CHECK(!any && !g_cmdCount, "%s ist frei", BUTTON_NAMES[b]); letGo(); }
     hold(B_X); tap(B_UP); CHECK(bus["antrieb_getr_gangvorwahl"] == 1 || bus["antrieb_getr_gangvorwahl"] == 4, "Steuerkreuz im Schnellmenue schaltet den Gang"); CHECK(front(0), "und keine Tuer"); letGo();
     // --- Blinker: LB, LB, LB = an, aus, an
     for (int k = 0; k < 3; k++) { g_pad.buttons = BUTTON_MASK[B_LB]; busFrame(); bool on = k != 1; CHECK(busPrev["blinker_left_set"] == on && busPrev["blinker_off"] == !on, "LB zum %d. Mal: %s", k + 1, on ? "an" : "aus"); letGo(); bus["lights_sw_blinker"] = on; wait(0.1f); }
@@ -231,6 +269,7 @@ int main() {
     menuTests();
     newLayoutTests();
     cursorTests();
+    busInfoTests();
     // --- Robustheit
     g_playerPtr = nullptr; g_pad.lx = 1; step(0.01f); CHECK(g_active, "kein Fahrzeug: laeuft weiter");
     g_playerPtr = (u8*)0x10; g_lastVehicle = nullptr; safeStep(0.01f); CHECK(!g_active, "ungueltiger Zeiger: schaltet sich ab statt Absturz");
