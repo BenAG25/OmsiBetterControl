@@ -4,6 +4,7 @@
 // - "combined" (z. B. Setra im Thueringer Wald): Taste 1 = ganze Vordertuer, Taste 2 = hintere Tuer.
 // Die Haltestellenbremse zieht die Mod vorher an und loest sie, sobald alles zu ist.
 #pragma once
+#include <cmath>
 #include <cstring>
 #include "menu.h"
 #include "businfo.h"
@@ -17,6 +18,8 @@ struct DoorState {
     float wait = 0, left = 0, again = 0;
     float rolling = 0;                      // so lange noch auf den Stillstand warten
     float dead = 0, hintTime = 0;
+    float stuck = 0;                        // so lange bewegt sich eine Tuer trotz Befehl nicht
+    int airTold = 0;                        // Luft-Hinweis schon gezeigt: 1 = Motor war aus, 2 = Motor lief
     const wchar_t* hint = L"";
     void stopAll() { front = mid = -1; rear[0] = rear[1] = false; rolling = 0; }
 };
@@ -63,12 +66,25 @@ inline bool doorAction(MenuHost& h, DoorState& s, const std::string& name, float
     return true;
 }
 
+// Drucklufttueren: Befehl ist da, aber ohne Druck bewegt sich nichts. Nur ein Hinweis, der Bus bleibt wie er ist
+inline void airStep(MenuHost& h, DoorState& s, float dt) {
+    auto still = [&](const char* target, const char* door) { float t, d; return h.var(target, t) && h.var(door, d) && std::fabs((t > 0.5f) - d) > 0.98f; };
+    float p;
+    bool low = h.var("bremse_p_Tank04", p) && p < 400000 && (still("doorTarget_0", "door_0") || still("doorTarget_23", "door_2"));
+    if (!low) { s.stuck = 0; s.airTold = 0; return; }
+    int engine = isOn(h, "engine_on") ? 2 : 1;
+    if ((s.stuck += dt) < 1.5f || s.hintTime > 0 || s.airTold == engine) return;
+    s.hint = engine == 2 ? L"T\u00FCr: noch zu wenig Druckluft. Im Leerlauf etwas Gas geben" : L"T\u00FCr geht nicht: zu wenig Druckluft. Motor starten und laufen lassen";
+    s.hintTime = 8; s.airTold = engine;
+}
+
 inline void doorStep(MenuHost& h, DoorState& s, float dt, float kmh) {
     float v;
     bool hasBrake = h.var("bremse_halte_sw", v), brake = hasBrake && v > 0.5f, moving = kmh > 2;
     bool ready = !hasBrake || !h.var("bremse_halte", v) || v > 0.5f;        // greift erst im Stand und nur mit Bordstrom
     auto opening = [&] { return s.front == 1 || s.mid == 1 || s.rear[0] || s.rear[1]; };
     s.hintTime -= dt;
+    airStep(h, s, dt);
 
     if (s.rolling > 0) {                                // schon gedrueckt, aber der Bus rollt noch aus
         if (moving && opening()) {

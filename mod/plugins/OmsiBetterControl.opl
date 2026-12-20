@@ -4,7 +4,7 @@ OmsiBetterControl - Xbox-Controller fuer OMSI 2
 OmsiBetterControl.dll
 
 [varlist]
-37
+40
 cp_licht_standlicht_sw
 cp_schluessel_rot_mode
 bremse_halte
@@ -42,6 +42,9 @@ afr_fahrt
 elec_failure_general
 engine_failure_general
 antrieb_failure_general
+bremse_p_Tank04
+door_0
+door_2
 
 [systemvarlist]
 1

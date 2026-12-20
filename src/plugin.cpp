@@ -34,6 +34,8 @@ enum : uintptr_t {
     G_VIEW_MODE = 0x8590CC,      // Zeiger auf die Ansicht: 0 Fahrer, 1 Fahrgast, 2 aussen, 3 Karte
     F_PLAYER_VEHICLE = 0x74A43C, // liefert das Spielerfahrzeug
     F_GAME_COMMAND = 0x706354,   // fuehrt Ansichts-Befehle aus
+    G_DECIMAL = 0x85CDC6,        // Dezimaltrenner, mit dem OMSI Zahlen liest (muss ein Punkt sein)
+    F_LOCALE_CALL = 0x5554EC,    // laedt bei WM_SETTINGCHANGE das Zahlenformat von Windows neu
     F_END_SCENE_CALL = 0x6FA82B, // "call device->EndScene" am Ende des fertigen 3D-Bildes
 };
 enum : size_t {
@@ -637,14 +639,31 @@ static HRESULT __stdcall endSceneHook(IDirect3DDevice9* dev) {
 }
 
 static const u8 END_SCENE_BYTES[6] = {0xFF, 0x90, 0xA8, 0x00, 0x00, 0x00};
-static bool patchCode(const u8* bytes) {
-    u8* p = &mem<u8>(F_END_SCENE_CALL);
+static bool patchCode(uintptr_t addr, const u8* bytes, size_t n) {
+    u8* p = &mem<u8>(addr);
     DWORD old;
-    if (!VirtualProtect(p, 6, PAGE_EXECUTE_READWRITE, &old)) return false;
-    memcpy(p, bytes, 6);
-    VirtualProtect(p, 6, old, &old);
-    FlushInstructionCache(GetCurrentProcess(), p, 6);
+    if (!VirtualProtect(p, n, PAGE_EXECUTE_READWRITE, &old)) return false;
+    memcpy(p, bytes, n);
+    VirtualProtect(p, n, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), p, n);
     return true;
+}
+
+// OMSI-Fehler: Aendert sich im laufenden Spiel eine Windows-Einstellung, uebernimmt OMSI das deutsche Komma
+// und kann danach keine Busdatei mehr lesen ("there was an error in line ...", "it is invalid").
+static const u8 LOCALE_BYTES[5] = {0xE8, 0x93, 0x44, 0xED, 0xFF}, LOCALE_OFF[5] = {0x90, 0x90, 0x90, 0x90, 0x90};
+static bool g_localePatched = false;
+static void decimalCheck() {
+    wchar_t& c = mem<wchar_t>(G_DECIMAL);
+    if (c == L'.') return;
+    logf("Dezimaltrenner war '%c', wieder auf Punkt gestellt", c > 32 && c < 127 ? (char)c : '?');
+    c = L'.';
+}
+static void installDecimalGuard() {
+    decimalCheck();
+    if (memcmp(&mem<u8>(F_LOCALE_CALL), LOCALE_BYTES, 5)) { logf("Zahlenformat-Schutz: Programmstelle ist veraendert, nur Pruefung je Bild"); return; }
+    g_localePatched = patchCode(F_LOCALE_CALL, LOCALE_OFF, 5);
+    logf(g_localePatched ? "Zahlenformat-Schutz bereit" : "Zahlenformat-Schutz: kein Zugriff, nur Pruefung je Bild");
 }
 static bool g_patched = false;
 static void installOverlay() {
@@ -652,7 +671,7 @@ static void installOverlay() {
     if (memcmp(p, END_SCENE_BYTES, 6)) { logf("Anzeige nicht moeglich: Programmstelle ist veraendert"); return; }
     u8 call[6] = {0xE8, 0, 0, 0, 0, 0x90};
     *(int*)(call + 1) = (int)((u8*)&endSceneHook - (p + 5));
-    g_patched = patchCode(call);
+    g_patched = patchCode(F_END_SCENE_CALL, call, 6);
     logf(g_patched ? "Anzeige bereit" : "Anzeige nicht moeglich: kein Zugriff");
 }
 
@@ -746,6 +765,7 @@ static void frame() {
         FILETIME t = iniTime();
         if (CompareFileTime(&t, &g_iniTime)) { g_iniTime = t; loadConfig(); logf("Einstellungen neu geladen"); }
     }
+    decimalCheck();
     readPad(dt);
     safeStep(clampf((float)dt, 0.0001f, 0.1f));
 }
@@ -764,16 +784,17 @@ void __stdcall PluginStart(void*) {
     }
     QueryPerformanceFrequency(&g_freq); QueryPerformanceCounter(&g_last);
     g_active = versionOk();
-    logf("OmsiBetterControl 2.1 gestartet, %d Ereignisse, XInput %s", (int)g_triggers.size(), g_xinput ? "ok" : "FEHLT");
+    logf("OmsiBetterControl 2.1.2 gestartet, %d Ereignisse, XInput %s", (int)g_triggers.size(), g_xinput ? "ok" : "FEHLT");
     logf(g_active ? "OMSI-Version passt (2.3.004)" : "Diese OMSI-Version wird nicht unterstuetzt (noetig: 2.3.004) - Plugin bleibt inaktiv");
-    if (g_active) installOverlay();
+    if (g_active) { installOverlay(); installDecimalGuard(); }
 }
 void __stdcall PluginFinalize() {
     g_active = false;
     ui::shutdown();
     showMouse(true);
     if (g_mouseHook) { UnhookWindowsHookEx(g_mouseHook); g_mouseHook = nullptr; }
-    if (g_patched) g_patched = !patchCode(END_SCENE_BYTES);
+    if (g_patched) g_patched = !patchCode(F_END_SCENE_CALL, END_SCENE_BYTES, 6);
+    if (g_localePatched) g_localePatched = !patchCode(F_LOCALE_CALL, LOCALE_BYTES, 5);
     logf("Beendet");
 }
 

@@ -80,6 +80,14 @@ Das Menü zeigt den echten Zustand des Busses. Was ein Bus nicht hat, wird ausge
 OMSI zählt jeden Rempler zusammen. Irgendwann fallen Strom, Motor oder Getriebe aus, obwohl alle Schalter noch auf „An“ stehen. Blinker und Türen gehen dann nicht mehr.
 Die Mod meldet das und repariert den Bus: Taste **J** drücken, oder **Y** halten und **Reparieren** wählen (der Punkt erscheint nur bei einem Schaden).
 
+## Tür geht nicht auf?
+
+Viele Bustüren laufen mit Druckluft. Ist zu wenig davon da, sagt die Mod das: Motor starten und kurz laufen lassen.
+
+## Bus lässt sich nicht laden?
+
+Ändert sich bei laufendem OMSI eine Windows-Einstellung, übernimmt OMSI das deutsche Komma als Dezimalzeichen und kann danach keine Busdateien mehr lesen (`it is invalid` in der logfile.txt). Die Mod verhindert das.
+
 ## Einstellungen im Spiel
 
 Ansicht und Menü (die zwei kleinen Tasten in der Mitte) gleichzeitig drücken. Steuerkreuz wählt, A schaltet um, B schließt.

@@ -148,6 +148,17 @@ static void newLayoutTests() {
     bus["bremse_halte_sw"] = 1; wait(0.1f); bus["doorTarget_0"] = bus["doorTarget_1"] = 1; bus["bremse_halte_sw"] = 0; wait(0.5f); CHECK(bus["bremse_halte"] == 0, "Tuer offen, Bremse los"); tap(B_UP); wait(2); CHECK(front(0) && bus["bremse_halte_sw"] == 0, "schliessen geht trotzdem");
     tap(B_LEFT); wait(1.5f); tap(B_RIGHT); tap(B_DOWN); tap(B_UP); wait(5); CHECK(front(0) && bus["doorTarget_23"] == 0 && bus["doorTarget_45"] == 0 && bus["bremse_halte"] == 0, "alle auf, dann schnell einzeln zu: Bremse los");
     noPower = true; tap(B_UP); wait(3); CHECK(!wcscmp(g_view.hint, L"T\u00FCr geht nicht: Bus hat keinen Strom") && front(0) && bus["bremse_halte_sw"] == 0, "ohne Strom: Hinweis, Bremse zurueck"); noPower = false; wait(6); CHECK(front(0) && !*g_view.hint, "Hinweis verschwindet");
+    {   // --- Drucklufttuer ohne Luft (z. B. O550 nach dem Laden)
+        float eng = bus["engine_on"], rpm = bus["engine_n"]; auto hint = [](const wchar_t* t) { return wcsstr(g_view.hint, t) != nullptr; };
+        bus["engine_on"] = bus["engine_n"] = 0; bus["bremse_p_Tank04"] = 182596; bus["door_0"] = bus["door_2"] = 0; wait(3); CHECK(!*g_view.hint, "wenig Luft, Tuer soll zu sein: kein Hinweis");
+        tap(B_UP); wait(1); CHECK(front(1) && !*g_view.hint, "erst kurz abwarten"); wait(2); CHECK(hint(L"zu wenig Druckluft. Motor starten"), "Motor aus, keine Luft: Hinweis"); CHECK(front(1), "der Tuerbefehl bleibt stehen");
+        wait(9); CHECK(!*g_view.hint, "Hinweis geht weg und kommt nicht dauernd"); bus["engine_on"] = 1; bus["engine_n"] = 600; wait(0.3f); CHECK(hint(L"noch zu wenig Druckluft. Im Leerlauf"), "Motor laeuft: neuer Hinweis"); wait(9);
+        bus["bremse_p_Tank04"] = 450000; bus["door_0"] = 1; wait(3); CHECK(!*g_view.hint && front(1), "Druck da, Tuer offen: Ruhe");
+        bus["bremse_p_Tank04"] = 182596; tap(B_UP); wait(3); CHECK(hint(L"Druckluft"), "offene Tuer schliesst ohne Luft nicht: auch Hinweis"); bus["door_0"] = 0; wait(9);
+        bus["bremse_p_Tank04"] = 700000; tap(B_UP); wait(4); CHECK(!*g_view.hint, "genug Luft: kein Luft-Hinweis"); tap(B_UP); wait(3); CHECK(front(0), "Tuer wieder zu");
+        bus["bremse_p_Tank04"] = 182596; bus["engine_on"] = 0; tap(B_UP); bus["door_0"] = 0.5f; wait(4); CHECK(!*g_view.hint, "Tuer bewegt sich: kein Hinweis"); tap(B_UP); wait(3);
+        for (const char* n : {"bremse_p_Tank04", "door_0", "door_2"}) bus.erase(n); bus["engine_on"] = eng; bus["engine_n"] = rpm; wait(1);
+    }
     // --- kurzer MAN: dritte Tuer nur im Skript
     g_doors.bus.third = false; tap(B_DOWN); wait(2); CHECK(bus["doorTarget_45"] == 0 && bus["bremse_halte_sw"] == 0, "ohne echte 3. Tuer macht runter nichts");
     tap(B_LEFT); wait(2); CHECK(front(1) && bus["doorTarget_23"] == 1 && bus["doorTarget_45"] == 0, "alle = 1 und 2"); tap(B_RIGHT); wait(4); tap(B_UP); wait(2); CHECK(front(0) && bus["bremse_halte"] == 0, "einzeln zu: Bremse los"); g_doors.bus.third = true;
@@ -278,6 +289,13 @@ int main() {
         for (auto& c : COMMANDS) known |= a == c.name;
         if (!known) CHECK(false, "INI-Taste unbekannt: %s", a.c_str());
     }
+    // --- Dezimaltrenner (OMSI uebernimmt sonst das deutsche Komma und lehnt Busse ab)
+    mem<wchar_t>(G_DECIMAL) = L','; mem<u8>(F_LOCALE_CALL) = 0x12; installDecimalGuard();
+    CHECK(mem<wchar_t>(G_DECIMAL) == L'.', "Komma beim Start wird zum Punkt");
+    CHECK(!g_localePatched && mem<u8>(F_LOCALE_CALL) == 0x12, "fremde Programmstelle bleibt unberuehrt");
+    memcpy(&mem<u8>(F_LOCALE_CALL), LOCALE_BYTES, 5); mem<u8>(F_LOCALE_CALL - 1) = 0x77; mem<u8>(F_LOCALE_CALL + 5) = 0x88; installDecimalGuard();
+    CHECK(g_localePatched && !memcmp(&mem<u8>(F_LOCALE_CALL), LOCALE_OFF, 5) && mem<u8>(F_LOCALE_CALL - 1) == 0x77 && mem<u8>(F_LOCALE_CALL + 5) == 0x88, "Umstellung abgeschaltet, Nachbarn unveraendert");
+    mem<wchar_t>(G_DECIMAL) = L','; decimalCheck(); CHECK(mem<wchar_t>(G_DECIMAL) == L'.', "Komma im Spiel wird zum Punkt");
     // --- Lenkung
     mem<u8>(G_AUTOCENTER) = 1; mem<u8>(G_CTRL_ENABLED) = 1; field<u8>(veh, V_CENTERING) = 1;
     reset(0); g_pad.lx = 1; step(0.01f);
