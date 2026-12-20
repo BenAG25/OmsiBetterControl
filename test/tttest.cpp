@@ -26,6 +26,7 @@ static void mkTour(tt::Tour& t, const char* name, const char* days, std::vector<
     t.entries = arr<tt::Entry>((int)e.size());
     for (size_t i = 0; i < e.size(); i++) { t.entries[i].tripIndex = e[i].first; t.entries[i].start = (float)e[i].second; }
 }
+static int g_fakeKeys[3]; static bool fakeKey(int vk) { for (int k : g_fakeKeys) if (k == vk) return true; return false; }
 static void world() {
     tt::Trip* tr = arr<tt::Trip>(4);
     mkTrip(tr[0], "732", "Lichtentanne, ZOB", {"Bad Lemnitz, Burgbr. A", "Bad Lemnitz, Rathaus", "Haselbach, Linde", "Lichtentanne, ZOB St. C"}, 300);
@@ -119,6 +120,28 @@ static void selectTests() {
     tap(B_DOWN); CHECK(GetDlgCtrlID(GetFocus()) == ui::C_PLACE, "Steuerkreuz geht durch die Kaestchen");
     tap(B_B); CHECK(!ui::g_select, "B schliesst");
 }
+static void key0(int k) { ui::g_keyDown = fakeKey; ui::g_keySelect = ui::parseKey("U"); g_fakeKeys[0] = k; frames(3); g_fakeKeys[0] = 0; frames(2); ui::g_keyDown = ui::realKey; }
+static void typeText(HWND h, const wchar_t* s) { for (; *s; s++) { PostMessageW(h, WM_CHAR, *s, 1); frames(1); if (GetFocus()) h = GetFocus(); } frames(2); }
+static void searchTests() {
+    auto run = [](const wchar_t* l, const wchar_t* t) { ui::Run r = {}; r.lineName = l; r.tourName = t; return r; };
+    auto sc = [&](const wchar_t* l, const wchar_t* t, const wchar_t* q) { ui::g_search = q; int n = ui::score(run(l, t), ui::query()); ui::g_search.clear(); return n; };
+    CHECK(sc(L"732", L"101 - 725501", L"732 101") == 22 && sc(L"732", L"101 - 725501", L"Linie 732 Kurs 101") == 22 && sc(L"732", L"101 - 725501", L"732/101") == 22 && sc(L"732", L"101 - 725501", L"101 732") == 22, "Linie und Kurs in jeder Schreibweise");
+    CHECK(!sc(L"731", L"101 - 725501", L"732 101") && !sc(L"732", L"102 - 725502", L"732 101") && sc(L"732", L"102 - 725502", L"732 10") == 21, "andere Linie oder anderer Kurs passt nicht, angefangen schon");
+    CHECK(sc(L"732", L"101 - 725501", L"725501") == 2 && sc(L"5N", L"Mo-Fr 10", L"5n 10") == 22 && sc(L"5N", L"Mo-Fr 1", L"5N fr 1") && !sc(L"5", L"Mo-Fr 10", L"5N 10"), "Umlaufnummer, Buchstaben und Berliner Namen");
+    ui::g_day = -1; ui::g_from = 1; ui::g_line.clear(); tap(B_BACK); HWND d = ui::g_select; frames(2); if (!d) { CHECK(false, "Fenster fuer die Suche"); return; }
+    HWND l = GetDlgItem(d, ui::C_RUNS), e = GetDlgItem(d, ui::C_SEARCH); CHECK(GetFocus() == l && rows(d, ui::C_RUNS) == 3, "ohne Suche wie bisher");
+    typeText(l, L"732 1"); CHECK(GetFocus() == e && item(d, ui::C_SEARCH) == L"732 1", "Ziffern in der Liste landen im Suchfeld");
+    CHECK(rows(d, ui::C_RUNS) == 3 && cellText(d, ui::C_RUNS, 0, 0) == L"05:52" && cellText(d, ui::C_RUNS, 0, 5) == L"01" && ui::selected(l) == 1, "732 1: ganzer Umlauf, naechste Abfahrt gewaehlt (%d)", ui::selected(l));
+    snap(d, L"suche.png"); PostMessageW(e, WM_KEYDOWN, VK_DOWN, 1); frames(2); CHECK(ui::selected(l) == 2 && GetFocus() == e, "Pfeil runter im Suchfeld bewegt die Liste");
+    SetWindowTextW(e, L"732 2"); frames(2); CHECK(rows(d, ui::C_RUNS) == 1 && ui::g_otherDay && cellText(d, ui::C_RUNS, 0, 0) == L"10:00", "Kurs faehrt heute nicht: andere Tage mit Hinweis");
+    SetWindowTextW(e, L"5"); frames(2); CHECK(rows(d, ui::C_RUNS) == 2 && cellText(d, ui::C_RUNS, 0, 1) == L"92E", "nur der Kurs reicht");
+    SetWindowTextW(e, L"999 9"); frames(2); CHECK(rows(d, ui::C_RUNS) == 0 && !IsWindowEnabled(GetDlgItem(d, IDOK)), "nichts gefunden"); SendMessageW(d, WM_COMMAND, IDOK, 0); CHECK(ui::g_select && !ui::g_wish.start, "dann passiert auch bei Enter nichts");
+    key0('U'); CHECK(ui::g_select, "U im Suchfeld schliesst nicht");
+    SetWindowTextW(e, L""); frames(2); CHECK(rows(d, ui::C_RUNS) == 3, "leer: wieder alle ab jetzt");
+    SetFocus(l); tap(B_LB); CHECK(GetFocus() == GetDlgItem(d, ui::C_FROM), "Controller ueberspringt das Suchfeld"); tap(B_RB); CHECK(GetFocus() == l, "in beide Richtungen");
+    typeText(l, L"732 1"); SendMessageW(d, WM_COMMAND, IDOK, 0); CHECK(ui::g_wish.start && ui::g_wish.line == 0 && ui::g_wish.tour == 0 && ui::g_wish.entry == 1, "Enter nimmt die gefundene Fahrt"); ui::g_wish = ui::Wish(); ui::closeAll();
+    tap(B_BACK); CHECK(ui::g_select && item(ui::g_select, ui::C_SEARCH).empty() && rows(ui::g_select, ui::C_RUNS) == 3, "beim naechsten Oeffnen ist die Suche leer"); ui::closeAll(); frames(2);
+}
 static void runTests() {
     ui::g_day = -1; ui::g_from = 0; tap(B_BACK); HWND d = ui::g_select; frames(2); if (!d) { CHECK(false, "Fenster geht wieder auf"); return; }
     CHECK(rows(d, ui::C_RUNS) == 5, "merkt sich die Einstellungen"); tap(B_DOWN); CHECK(cellText(d, ui::C_RUNS, 1, 0) == L"05:52", "Fahrt 05:52 gewaehlt");
@@ -161,7 +184,6 @@ static void blockedTests() {       // KI-Bus steht auf der ersten Haltestelle: e
     frames(8); CHECK(g_placed == n + 1 && g_py > p.height + 30, "belegt: Bus wartet darueber (%.1f)", g_py); g_items[3] = old; frames(10);
     CHECK(g_placed == n + 2 && std::fabs(g_py - p.height) < 0.1f && std::fabs(g_px - p.x) < 0.1f, "dann genau an die Haltestelle"); frames(20); CHECK(g_placed == n + 2, "und nur einmal");
 }
-static int g_fakeKeys[3]; static bool fakeKey(int vk) { for (int k : g_fakeKeys) if (k == vk) return true; return false; }
 static void key(int a, int b = 0) { g_fakeKeys[0] = a; g_fakeKeys[1] = b; frames(3); g_fakeKeys[0] = g_fakeKeys[1] = 0; frames(2); }
 static void keyTests() {
     ui::closeAll(); ui::g_keyDown = fakeKey; g_pad.connected = false; ui::g_keySelect = ui::parseKey("U"); ui::g_keyTrip = ui::parseKey("I");
@@ -240,7 +262,7 @@ int main(int argc, char** argv) {
     field<const char*>(map_, 0x154) = astr((g_dir + "t_global.cfg").c_str());
     for (int& l : g_latched) l = -1; InitializeCriticalSection(&g_viewLock); loadConfig(); g_cfg.optimal = g_cfg.buttons = true; loadTriggers(); g_pad.connected = true; g_active = true;
     world(); frames(3);
-    dataTests(); traffic(); selectTests(); runTests(); blockedTests(); keyTests(); newBusTests(); trafficTests(); mapTests(); laneTests(); ibisTests(); ui::shutdown(); CHECK(g_active, "kein Absturz waehrend der Tests");
+    dataTests(); traffic(); selectTests(); searchTests(); runTests(); blockedTests(); keyTests(); newBusTests(); trafficTests(); mapTests(); laneTests(); ibisTests(); ui::shutdown(); CHECK(g_active, "kein Absturz waehrend der Tests");
     remove((g_dir + "t_global.cfg").c_str()); remove((g_dir + "t_b.map").c_str());
     printf("\n%s (%d Fehler)\n", fails ? "FEHLGESCHLAGEN" : "ALLE FAHRPLAN-TESTS BESTANDEN", fails); return fails != 0;
 }

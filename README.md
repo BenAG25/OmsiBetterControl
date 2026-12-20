@@ -38,10 +38,12 @@ Solange du den Controller benutzt, ist der Mauszeiger ausgeblendet. Sobald du di
 
 ## Fahrplan
 
-**Ansicht antippen** öffnet die Fahrplanauswahl: alle Fahrten der Karte mit Uhrzeit, Linie und Ziel, filterbar nach Tag, Linie und Uhrzeit.
+**Ansicht antippen** öffnet die Fahrplanauswahl: alle Fahrten der Karte mit Uhrzeit, Linie und Ziel, filterbar nach Tag, Linie und Uhrzeit. Kennst du Linie und Kurs, tipp sie einfach ein (z. B. `732 101`) und drück Enter.
 Auf Wunsch stellt die Mod dabei die Uhr auf kurz vor Abfahrt, setzt den Bus an die erste Haltestelle und stellt das IBIS ein.
 
 ![Fahrplanauswahl](docs/fahrplan.png)
+
+![Suche nach Linie und Kurs](docs/suche.png)
 
 **Menü antippen** öffnet die aktuelle Fahrt: nächster Halt, Fortschritt, Verspätung oder Verfrühung, alle Haltestellen und „Fahrplan entfernen“.
 Das Fenster kann beim Fahren offen bleiben.

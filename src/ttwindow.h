@@ -10,7 +10,7 @@ namespace ui {
 struct Run { int line, tour, entry, start, end; std::wstring lineName, tourName, from, to; };
 struct Wish { bool start = false, remove = false; int line = -1, tour = -1, entry = -1; bool time = false, place = false, ibis = false; };
 
-enum : int { C_DAY = 100, C_LINE, C_FROM, C_RUNS, C_STOPS, C_TIME, C_PLACE, C_IBIS, C_INFO, C_TITLE, C_SUB, C_BAR, C_DELAY, C_NEXT, C_HELP, C_REMOVE, C_OTHER, C_LABEL };
+enum : int { C_DAY = 100, C_LINE, C_FROM, C_RUNS, C_STOPS, C_TIME, C_PLACE, C_IBIS, C_INFO, C_TITLE, C_SUB, C_BAR, C_DELAY, C_NEXT, C_HELP, C_REMOVE, C_OTHER, C_LABEL, C_SEARCH };
 
 static HWND g_select = nullptr, g_trip = nullptr;
 static HHOOK g_keyHook = nullptr;
@@ -18,6 +18,8 @@ static std::vector<Run> g_all, g_shown;
 static std::vector<std::wstring> g_lineNames;
 static int g_day = -1, g_from = 1;              // -1 heute, 0..6 Montag..Sonntag, 7 Feiertag, 8 alle; Uhrzeit: 0 ganzer Tag, 1 ab jetzt, 2.. ab Stunde
 static std::wstring g_line;                     // leer = alle
+static std::wstring g_search;                   // Suchfeld: "732 101" = Linie und Kurs, "101" = Linie oder Kurs
+static bool g_otherDay = false;                 // gesuchter Kurs faehrt am gewaehlten Tag nicht
 static bool g_optTime = true, g_optPlace = true, g_optIbis = true;
 static Wish g_wish;
 static bool g_wantSelect = false, g_wantTrip = false, g_fillStops = false;
@@ -88,14 +90,53 @@ static void collect() {
         return (x ? x : 1 << 30) != (y ? y : 1 << 30) ? (x ? x : 1 << 30) < (y ? y : 1 << 30) : a < b;
     });
 }
+static std::vector<std::wstring> words(const std::wstring& s) {       // "101 - 725501" -> 101, 725501
+    std::vector<std::wstring> w(1);
+    for (wchar_t c : s) if (iswalnum(c)) w.back() += (wchar_t)towlower(c); else if (!w.back().empty()) w.emplace_back();
+    if (w.back().empty()) w.pop_back();
+    for (auto& x : w) while (x.size() > 1 && x[0] == L'0' && iswdigit(x[1])) x.erase(0, 1);      // Kurs 01 = 1
+    return w;
+}
+static int hit(const std::wstring& text, const std::wstring& q) {      // 2 = ganzes Wort, 1 = faengt so an, 0 = nein
+    int best = 0;
+    for (auto& w : words(text)) if (!w.compare(0, q.size(), q)) best = std::max(best, w.size() == q.size() ? 2 : 1);
+    return best;
+}
+static int score(const Run& r, const std::vector<std::wstring>& q) {    // 0 = passt nicht, sonst je genauer desto hoeher
+    if (q.size() == 1) return std::max(hit(r.lineName, q[0]), hit(r.tourName, q[0]));
+    auto both = [&](size_t line) {                                      // Linie zuerst, der Rest ist der Kurs
+        int n = hit(r.lineName, q[line]);
+        if (!n) return 0;
+        n *= 10;
+        for (size_t i = 0; i < q.size(); i++) if (i != line) { int h = hit(r.tourName, q[i]); if (!h) return 0; n += h; }
+        return n;
+    };
+    return std::max(both(0), both(q.size() - 1));
+}
+static int fromTime() { return g_from == 0 ? 0 : g_from == 1 ? (int)tt::now() : (g_from - 2) * 3600; }
+static bool onDay(const Run& r, int day) { tt::Tour* t = tt::tour(r.line, r.tour); return t && (day == 8 || tt::runsOn(*t, day < 0 ? tt::dayToday() : day)); }
+static std::vector<std::wstring> query() {
+    auto q = words(g_search);
+    q.erase(std::remove_if(q.begin(), q.end(), [](const std::wstring& w) { return w == L"linie" || w == L"kurs" || w == L"umlauf"; }), q.end());
+    return q;
+}
 static void filter() {
     g_shown.clear();
-    int from = g_from == 0 ? 0 : g_from == 1 ? (int)tt::now() : (g_from - 2) * 3600;
-    for (const Run& r : g_all) {
-        tt::Tour* t = tt::tour(r.line, r.tour);
-        if (!t || (!g_line.empty() && r.lineName != g_line) || r.start < from) continue;
-        if (g_day != 8 && !tt::runsOn(*t, g_day < 0 ? tt::dayToday() : g_day)) continue;
-        g_shown.push_back(r);
+    g_otherDay = false;
+    auto q = query();
+    if (q.empty()) {
+        for (const Run& r : g_all) if ((g_line.empty() || r.lineName == g_line) && r.start >= fromTime() && onDay(r, g_day)) g_shown.push_back(r);
+        return;
+    }
+    // Suche: ganzer Tag; erst in der gewaehlten Linie, dann in allen, zuletzt an allen Tagen. Nur die genauesten Treffer
+    for (int pass = 0; pass < 3 && g_shown.empty(); pass++) {
+        int best = 1;
+        for (const Run& r : g_all) {
+            int n = (pass || g_line.empty() || r.lineName == g_line) && onDay(r, pass == 2 ? 8 : g_day) ? score(r, q) : 0;
+            if (n > best) { best = n; g_shown.clear(); }
+            if (n == best) g_shown.push_back(r);
+        }
+        g_otherDay = pass == 2 && !g_shown.empty();
     }
 }
 
@@ -144,11 +185,15 @@ static void fillRuns(HWND d) {
     filter();
     HWND l = GetDlgItem(d, C_RUNS);
     SendMessageW(l, LVM_SETITEMCOUNT, g_shown.size(), 0);
-    if (!g_shown.empty()) selectRow(l, 0);
+    int row = 0;                                    // bei der Suche steht der ganze Tag da: die naechste Abfahrt waehlen
+    if (!query().empty()) while (row < (int)g_shown.size() && g_shown[row].start < fromTime()) row++;
+    if (!g_shown.empty()) selectRow(l, row < (int)g_shown.size() ? row : 0);
     InvalidateRect(l, nullptr, TRUE);
     g_fillStops = true;
     wchar_t b[200];
-    if (g_shown.empty()) swprintf_s(b, L"Keine Fahrten gefunden. Stell oben einen anderen Tag, eine andere Linie oder Uhrzeit ein.");
+    if (g_shown.empty() && !query().empty()) swprintf_s(b, L"Nichts gefunden. Tipp erst die Linie, dann ein Leerzeichen und den Kurs, z. B. 732 101.");
+    else if (g_otherDay) swprintf_s(b, L"%d Fahrten. Achtung: am gew\u00E4hlten Tag f\u00E4hrt dieser Kurs nicht, er steht hier f\u00FCr andere Tage.", (int)g_shown.size());
+    else if (g_shown.empty()) swprintf_s(b, L"Keine Fahrten gefunden. Stell oben einen anderen Tag, eine andere Linie oder Uhrzeit ein.");
     else swprintf_s(b, L"%d Fahrten", (int)g_shown.size());
     setText(d, C_INFO, b);
     EnableWindow(GetDlgItem(d, IDOK), !g_shown.empty());
@@ -176,6 +221,9 @@ static void initSelect(HWND d) {
     HWND line = add(d, L"COMBOBOX", L"", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, C_LINE, 166, 7, 70, 200);
     add(d, L"STATIC", L"Abfahrt:", 0, C_LABEL, 246, 9, 28, 9);
     HWND from = add(d, L"COMBOBOX", L"", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, C_FROM, 276, 7, 78, 200);
+    add(d, L"STATIC", L"Suche (Linie Kurs):", 0, C_LABEL, 364, 9, 64, 9);
+    g_search.clear();
+    SendMessageW(add(d, L"EDIT", L"", WS_TABSTOP | ES_AUTOHSCROLL, C_SEARCH, 430, 7, 73, 12, WS_EX_CLIENTEDGE), EM_SETLIMITTEXT, 40, 0);
     HWND runs = add(d, WC_LISTVIEWW, L"", LIST | LVS_OWNERDATA, C_RUNS, 7, 24, 347, 178, WS_EX_CLIENTEDGE);
     HWND stops = add(d, WC_LISTVIEWW, L"", LVS_REPORT | LVS_SINGLESEL | LVS_NOSORTHEADER, C_STOPS, 360, 24, 143, 178, WS_EX_CLIENTEDGE);
     add(d, L"STATIC", L"", SS_NOPREFIX, C_INFO, 7, 206, 347, 9);
@@ -184,7 +232,7 @@ static void initSelect(HWND d) {
     add(d, L"BUTTON", L"IBIS automatisch einstellen", WS_TABSTOP | BS_AUTOCHECKBOX, C_IBIS, 7, 243, 170, 10);
     add(d, L"BUTTON", L"Fahrplan \u00FCbernehmen", WS_TABSTOP | BS_DEFPUSHBUTTON, IDOK, 360, 239, 84, 14);
     add(d, L"BUTTON", L"Abbrechen", WS_TABSTOP, IDCANCEL, 449, 239, 54, 14);
-    add(d, L"STATIC", L"Controller: Steuerkreuz = ausw\u00E4hlen, LB/RB = n\u00E4chstes Feld, A = \u00FCbernehmen oder ankreuzen, B = schlie\u00DFen\nTastatur: Pfeiltasten = ausw\u00E4hlen, Tab = n\u00E4chstes Feld, Leertaste = ankreuzen, Enter = \u00FCbernehmen, Esc = schlie\u00DFen", SS_NOPREFIX, C_HELP, 7, 259, 496, 18);
+    add(d, L"STATIC", L"Controller: Steuerkreuz = ausw\u00E4hlen, LB/RB = n\u00E4chstes Feld, A = \u00FCbernehmen oder ankreuzen, B = schlie\u00DFen\nTastatur: Pfeiltasten = ausw\u00E4hlen, Tab = n\u00E4chstes Feld, Leertaste = ankreuzen, Enter = \u00FCbernehmen, Esc = schlie\u00DFen\nSuche: einfach Linie und Kurs tippen, z. B. 732 101, dann Enter. Nur eine Zahl findet Linie oder Kurs.", SS_NOPREFIX, C_HELP, 7, 259, 496, 27);
 
     auto item = [](HWND c, const std::wstring& s) { SendMessageW(c, CB_ADDSTRING, 0, (LPARAM)s.c_str()); };
     wchar_t b[100];
@@ -205,7 +253,7 @@ static void initSelect(HWND d) {
 
     for (HWND l : {runs, stops}) SendMessageW(l, LVM_SETEXTENDEDLISTVIEWSTYLE, 0, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
     column(runs, 0, L"Abfahrt", 36); column(runs, 1, L"Linie", 26); column(runs, 2, L"Von", 91); column(runs, 3, L"Nach", 92);
-    column(runs, 4, L"Ankunft", 37); column(runs, 5, L"Umlauf", 44);
+    column(runs, 4, L"Ankunft", 37); column(runs, 5, L"Kurs", 44);
     column(stops, 0, L"Zeit", 26); column(stops, 1, L"Haltestelle", 98);
     CheckDlgButton(d, C_TIME, g_optTime); CheckDlgButton(d, C_PLACE, g_optPlace); CheckDlgButton(d, C_IBIS, g_optIbis);
     fillRuns(d);
@@ -230,8 +278,17 @@ static INT_PTR CALLBACK selectProc(HWND d, UINT m, WPARAM w, LPARAM l) {
             int id = LOWORD(w), sel = HIWORD(w) == CBN_SELCHANGE ? (int)SendMessageW((HWND)l, CB_GETCURSEL, 0, 0) : 0;
             if (HIWORD(w) == CBN_SELCHANGE && sel >= 0) {
                 if (id == C_DAY) g_day = sel - 1;
-                if (id == C_LINE) g_line = sel && sel <= (int)g_lineNames.size() ? g_lineNames[sel - 1] : L"";
+                if (id == C_LINE) {
+                    g_line = sel && sel <= (int)g_lineNames.size() ? g_lineNames[sel - 1] : L"";
+                    if (!g_search.empty()) SetDlgItemTextW(d, C_SEARCH, L"");      // neue Linie gewaehlt: Suche ist erledigt
+                }
                 if (id == C_FROM) g_from = sel;
+                fillRuns(d);
+            }
+            if (id == C_SEARCH && HIWORD(w) == EN_CHANGE) {
+                wchar_t b[64] = L"";
+                GetDlgItemTextW(d, C_SEARCH, b, 64);
+                g_search = b;
                 fillRuns(d);
             }
             if (id == C_TIME) g_optTime = IsDlgButtonChecked(d, id) != 0;
@@ -381,11 +438,28 @@ static INT_PTR CALLBACK tripProc(HWND d, UINT m, WPARAM w, LPARAM l) {
 
 // ---------------------------------------------------------------- Oeffnen und Bedienen
 // Tabulator, Eingabe und Escape in Fenstern ohne eigene Nachrichtenschleife
+// Ziffer in der Liste: ab ins Suchfeld. Pfeiltasten im Suchfeld: Liste bewegen (true: so weiterleiten)
+static bool searchKey(HWND d, MSG* m) {
+    HWND edit = d == g_select ? GetDlgItem(d, C_SEARCH) : nullptr;
+    if (!edit) return false;
+    if (m->message == WM_CHAR && m->wParam >= L'0' && m->wParam <= L'9' && m->hwnd != edit) {
+        wchar_t cls[32] = L"";
+        GetClassNameW(m->hwnd, cls, 32);
+        if (!lstrcmpiW(cls, L"ComboBox")) return false;        // dort waehlt die Ziffer einen Eintrag
+        SetFocus(edit);
+        SendMessageW(edit, EM_SETSEL, 0, -1);
+        m->hwnd = edit;
+    }
+    WPARAM k = m->wParam;
+    if ((m->message != WM_KEYDOWN && m->message != WM_KEYUP) || m->hwnd != edit || (k != VK_UP && k != VK_DOWN && k != VK_PRIOR && k != VK_NEXT)) return false;
+    m->hwnd = GetDlgItem(d, C_RUNS);
+    return true;
+}
 static LRESULT CALLBACK keyHook(int code, WPARAM w, LPARAM l) {
     MSG* m = (MSG*)l;
     if (code == HC_ACTION && w == PM_REMOVE && m->message >= WM_KEYFIRST && m->message <= WM_KEYLAST) {
         HWND h = active();
-        if (h && (m->hwnd == h || IsChild(h, m->hwnd)) && IsDialogMessageW(h, m)) m->message = WM_NULL;
+        if (h && (m->hwnd == h || IsChild(h, m->hwnd)) && !searchKey(h, m) && IsDialogMessageW(h, m)) m->message = WM_NULL;
     }
     return CallNextHookEx(nullptr, code, w, l);
 }
@@ -417,7 +491,7 @@ static HWND open(const wchar_t* title, int du, int dv, DLGPROC proc, bool right)
     SetActiveWindow(h);
     return h;
 }
-static void openSelect() { if (g_select) SetActiveWindow(g_select); else open(L"Fahrplan ausw\u00E4hlen", 510, 282, selectProc, false); }
+static void openSelect() { if (g_select) SetActiveWindow(g_select); else open(L"Fahrplan ausw\u00E4hlen", 510, 291, selectProc, false); }
 static void openTrip() { if (g_trip) SetActiveWindow(g_trip); else open(L"Aktuelle Fahrt", 220, 270, tripProc, true); }
 static void closeAll() { if (g_select) DestroyWindow(g_select); if (g_trip) DestroyWindow(g_trip); }
 static void shutdown() {
@@ -482,7 +556,12 @@ static bool pad(WORD now, WORD down, float dt) {
     wchar_t cls[32] = L"";
     if (f && IsChild(d, f)) GetClassNameW(f, cls, 32); else f = nullptr;
     bool button = !lstrcmpiW(cls, L"Button"), list = !lstrcmpiW(cls, WC_LISTVIEWW);
-    auto go = [&](bool back) { SendMessageW(d, WM_NEXTDLGCTL, back, FALSE); };
+    HWND search = GetDlgItem(d, C_SEARCH);
+    auto go = [&](bool back) {                      // das Suchfeld braucht eine Tastatur, der Controller ueberspringt es
+        SendMessageW(d, WM_NEXTDLGCTL, back, FALSE);
+        if (search && GetFocus() == search) SendMessageW(d, WM_NEXTDLGCTL, back, FALSE);
+    };
+    if (f && f == search) { f = GetDlgItem(d, C_RUNS); list = true; }
     if (down & BUTTON_MASK[B_B]) {
         if (f && SendMessageW(f, CB_GETDROPPEDSTATE, 0, 0) == TRUE && !button && !list) SendMessageW(f, CB_SHOWDROPDOWN, FALSE, 0);
         else DestroyWindow(d);
